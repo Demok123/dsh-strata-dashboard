@@ -1,0 +1,51 @@
+{
+  "name": "dsh-strata-dashboard",
+  "version": "0.2.0",
+  "description": "Compact Strata-style utilisation and efficiency gauge for the DSH sidebar: per-GPU load, VRAM, KV, encode/decode tok/s, TTFT, MTP acceptance and expert-cache hit rate.",
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "strata",
+    "llm",
+    "local-inference",
+    "metrics",
+    "prometheus",
+    "dashboard"
+  ],
+  "license": "MIT",
+  "author": "dsh-strata-dashboard contributors",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0"
+  },
+  "scripts": {
+    "build": "node scripts/build-client.mjs",
+    "test": "node test/metrics.test.mjs"
+  },
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
+    }
+  }
+}

@@ -1,0 +1,180 @@
+/**
+ * Prometheus text -> one flat, rounded snapshot.
+ *
+ * Strata's /metrics speaks vLLM's names (`vllm:prompt_tokens_total`, ...) plus its own facts under
+ * `strata:` (`strata:live_tok_s`, `strata:live_prefill_tok_s_mean`, `strata:gpu_util`, ...).
+ * vLLM and SGLang answer the same way, so one parser covers all three and a missing name is simply
+ * absent (`undefined`), never 0.
+ */
+
+const LINE = /^([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{([^}]*)\})?\s+(\S+)\s*$/;
+const LABEL = /([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*"((?:[^"\\]|\\.)*)"/g;
+
+/** `a="b",c="d"` -> { a: 'b', c: 'd' }; escaped characters are unescaped. */
+function parseLabels(raw) {
+  const out = {};
+  if (!raw) return out;
+  LABEL.lastIndex = 0;
+  let m;
+  while ((m = LABEL.exec(raw)) !== null) out[m[1]] = m[2].replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+  return out;
+}
+
+/** Map<metricName, Array<{ labels, value }>>. Comments and unparsable lines are skipped. */
+export function parsePrometheus(text) {
+  const out = new Map();
+  for (const raw of String(text || '').split('\n')) {
+    const line = raw.trim();
+    if (!line || line.charCodeAt(0) === 35) continue; // '#'
+    const m = LINE.exec(line);
+    if (!m) continue;
+    const value = Number(m[3]);
+    if (!Number.isFinite(value)) continue;
+    const rows = out.get(m[1]);
+    if (rows) rows.push({ labels: parseLabels(m[2]), value });
+    else out.set(m[1], [{ labels: parseLabels(m[2]), value }]);
+  }
+  return out;
+}
+
+const first = (map, name) => (map.get(name) || [])[0];
+const one = (map, name) => {
+  const row = first(map, name);
+  return row ? row.value : undefined;
+};
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+const round = (v, d = 2) => (v === undefined ? undefined : Math.round(v * 10 ** d) / 10 ** d);
+
+/** A histogram's mean from its `_sum` / `_count` pair (seconds). */
+function meanOf(map, name) {
+  const sum = one(map, `${name}_sum`);
+  const count = one(map, `${name}_count`);
+  return sum !== undefined && count ? sum / count : undefined;
+}
+
+/**
+ * Every GPU the engine reports, joined by its `gpu` label. Strata labels each sample with the card
+ * index (`gpu="0"`), so a multi-card box yields one row per card instead of the first only.
+ */
+function gpusOf(map) {
+  const byIndex = new Map();
+  const take = (name, field, convert) => {
+    for (const row of map.get(name) || []) {
+      const index = row.labels.gpu ?? '0';
+      const entry = byIndex.get(index) || { index: String(index) };
+      const value = num(row.value);
+      if (value !== undefined) entry[field] = convert ? convert(value) : value;
+      byIndex.set(index, entry);
+    }
+  };
+  take('strata:gpu_util', 'util', (v) => round(v, 1));
+  take('strata:gpu_mem_used_bytes', 'memUsed');
+  take('strata:gpu_mem_total_bytes', 'memTotal');
+  take('strata:gpu_temp_celsius', 'temp', (v) => round(v, 1));
+  take('strata:gpu_power_watts', 'power', (v) => round(v, 1));
+  return [...byIndex.values()].sort((a, b) => Number(a.index) - Number(b.index));
+}
+
+/**
+ * One scrape -> what the panel draws. Fields the engine does not report stay `undefined` so the UI
+ * can dim them instead of printing a false zero.
+ */
+export function summarize(map) {
+  const gpus = gpusOf(map);
+  const memUsed = gpus.reduce((sum, g) => sum + (g.memUsed || 0), 0) || undefined;
+  const memTotal = gpus.reduce((sum, g) => sum + (g.memTotal || 0), 0) || undefined;
+  const util = gpus.length ? round(gpus.reduce((sum, g) => sum + (g.util || 0), 0) / gpus.length, 1) : undefined;
+  const power = gpus.length ? round(gpus.reduce((sum, g) => sum + (g.power || 0), 0), 1) : undefined;
+
+  const draft = one(map, 'vllm:spec_decode_num_draft_tokens_total');
+  const accept = one(map, 'vllm:spec_decode_num_accepted_tokens_total');
+  const kvRaw = one(map, 'vllm:kv_cache_usage_perc') ?? one(map, 'sglang:token_usage');
+  const stateRows = map.get('strata:live_state') || [];
+
+  return {
+    model:
+      first(map, 'vllm:num_requests_running')?.labels.model_name ||
+      first(map, 'strata:live_tok_s')?.labels.model_name ||
+      undefined,
+    state: stateRows.find((r) => r.value === 1)?.labels.state,
+    running: num(one(map, 'vllm:num_requests_running')),
+    waiting: num(one(map, 'vllm:num_requests_waiting')),
+    kv: kvRaw === undefined ? undefined : round(Math.min(1, Math.max(0, kvRaw)), 3),
+    gpu: {
+      count: gpus.length || undefined,
+      util,
+      memUsed,
+      memTotal,
+      temp: gpus.length === 1 ? gpus[0].temp : undefined,
+      power,
+      cards: gpus,
+    },
+    cpu: num(one(map, 'strata:cpu')),
+    ramUsed: num(one(map, 'strata:ram_used_bytes')),
+    ramTotal: num(one(map, 'strata:ram_total_bytes')),
+    prefill: num(one(map, 'strata:live_prefill_tok_s_mean')) ?? num(one(map, 'vllm:avg_prompt_throughput_toks_per_s')),
+    decode:
+      num(one(map, 'strata:live_tok_s')) ??
+      num(one(map, 'vllm:avg_generation_throughput_toks_per_s')) ??
+      num(one(map, 'sglang:gen_throughput')),
+    lastDecode: num(one(map, 'strata:last_decode_tok_s')),
+    ttft: num(meanOf(map, 'vllm:time_to_first_token_seconds')) ?? num(one(map, 'sglang:time_to_first_token_seconds')),
+    itl: num(meanOf(map, 'vllm:inter_token_latency_seconds')),
+    hitRate: num(one(map, 'strata:last_hit_rate')),
+    mtp: draft === undefined || accept === undefined || !draft ? undefined : round(Math.min(1, accept / draft), 3),
+    promptTokens: num(one(map, 'vllm:prompt_tokens_total')),
+    genTokens: num(one(map, 'vllm:generation_tokens_total')),
+    context: num(one(map, 'strata:engine_max_context')),
+  };
+}
+
+/** One endpoint: GET <url>/metrics with a hard timeout; never throws. */
+export async function readEndpoint(endpoint, timeoutMs = 1200) {
+  const base = String(endpoint.url || '').replace(/\/+$/, '');
+  const started = Date.now();
+  try {
+    const response = await fetch(`${base}/metrics`, {
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: { accept: 'text/plain' },
+    });
+    if (!response.ok) return { ok: false, id: endpoint.id, label: endpoint.label, url: base, error: `HTTP ${response.status}`, ms: Date.now() - started };
+    return { ok: true, id: endpoint.id, label: endpoint.label, url: base, ms: Date.now() - started, ...summarize(parsePrometheus(await response.text())) };
+  } catch (error) {
+    const reason = error?.name === 'TimeoutError' || error?.name === 'AbortError' ? 'timeout' : error?.cause?.code || 'unreachable';
+    return { ok: false, id: endpoint.id, label: endpoint.label, url: base, error: reason, ms: Date.now() - started };
+  }
+}
+
+/**
+ * Every endpoint at once; the first reachable one is `active`. An endpoint that just failed is
+ * skipped for `COOLDOWN_MS` so a dead port costs one refused connection, not one per poll.
+ */
+const COOLDOWN_MS = 15000;
+
+export async function readAll(endpoints) {
+  return readAllWithState(endpoints, new Map());
+}
+
+/** `down` is kept by the caller between polls: id -> time of the last failure. */
+export async function readAllWithState(endpoints, down = new Map(), now = Date.now()) {
+  const rows = await Promise.all(
+    endpoints.map((endpoint) => {
+      const failedAt = down.get(endpoint.id);
+      if (failedAt !== undefined && now - failedAt < COOLDOWN_MS) {
+        return Promise.resolve({ ok: false, id: endpoint.id, label: endpoint.label, url: endpoint.url, error: 'skipped', ms: 0, cooled: true });
+      }
+      return readEndpoint(endpoint).then((row) => {
+        if (row.ok) down.delete(endpoint.id);
+        else down.set(endpoint.id, Date.now());
+        return row;
+      });
+    }),
+  );
+  const active = rows.find((r) => r.ok) || null;
+  return {
+    at: new Date().toISOString(),
+    active: active ? active.id : null,
+    endpoints: rows.map(({ ok, id, label, url, error, ms }) => ({ ok, id, label, url, error, ms })),
+    ...(active || {}),
+  };
+}
