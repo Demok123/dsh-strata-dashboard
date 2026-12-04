@@ -201,7 +201,7 @@ function Panel({ snap, history }) {
     'div',
     {
       style: {
-        width: 304, boxSizing: 'border-box', padding: '10px 12px 9px', borderRadius: T.radiusLg,
+        width: '100%', minWidth: 236, boxSizing: 'border-box', padding: '10px 12px 9px', borderRadius: T.radiusLg,
         border: `1px solid ${T.borderStrong}`, background: T.bg, color: T.text,
         boxShadow: '0 14px 38px rgba(0,0,0,.42)', fontSize: 12, lineHeight: 1.35,
       },
@@ -232,9 +232,9 @@ function Panel({ snap, history }) {
           React.createElement(
             'div',
             { style: { display: 'flex', flexDirection: 'column', gap: 6, flex: 1, minWidth: 0 } },
-            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 10 } }, React.createElement('span', { style: { width: 30, color: T.dim } }, 'VRAM'), React.createElement(Bar, { value: gpu.memUsed && gpu.memTotal ? gpu.memUsed / gpu.memTotal : undefined }), React.createElement('span', { style: { width: 76, textAlign: 'right', color: T.sub, fontVariantNumeric: 'tabular-nums' } }, `${gb(gpu.memUsed)}/${gb(gpu.memTotal)}G`)),
-            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 10 } }, React.createElement('span', { style: { width: 30, color: T.dim } }, 'KV'), React.createElement(Bar, { value: s?.kv }), React.createElement('span', { style: { width: 76, textAlign: 'right', color: T.sub, fontVariantNumeric: 'tabular-nums' } }, typeof s?.kv === 'number' ? `${Math.round(s.kv * 100)}%` : '—')),
-            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 10 } }, React.createElement('span', { style: { width: 30, color: T.dim } }, 'RAM'), React.createElement(Bar, { value: s?.ramTotal ? s.ramUsed / s.ramTotal : undefined }), React.createElement('span', { style: { width: 76, textAlign: 'right', color: T.sub, fontVariantNumeric: 'tabular-nums' } }, `${gb(s?.ramUsed)}/${gb(s?.ramTotal)}G`)),
+            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 10 } }, React.createElement('span', { style: { width: 30, color: T.dim } }, 'VRAM'), React.createElement(Bar, { value: gpu.memUsed && gpu.memTotal ? gpu.memUsed / gpu.memTotal : undefined }), React.createElement('span', { style: { width: 64, textAlign: 'right', color: T.sub, fontVariantNumeric: 'tabular-nums' } }, `${gb(gpu.memUsed)}/${gb(gpu.memTotal)}G`)),
+            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 10 } }, React.createElement('span', { style: { width: 30, color: T.dim } }, 'KV'), React.createElement(Bar, { value: s?.kv }), React.createElement('span', { style: { width: 64, textAlign: 'right', color: T.sub, fontVariantNumeric: 'tabular-nums' } }, typeof s?.kv === 'number' ? `${Math.round(s.kv * 100)}%` : '—')),
+            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 10 } }, React.createElement('span', { style: { width: 30, color: T.dim } }, 'RAM'), React.createElement(Bar, { value: s?.ramTotal ? s.ramUsed / s.ramTotal : undefined }), React.createElement('span', { style: { width: 64, textAlign: 'right', color: T.sub, fontVariantNumeric: 'tabular-nums' } }, `${gb(s?.ramUsed)}/${gb(s?.ramTotal)}G`)),
           ),
         )
       : React.createElement(
@@ -318,7 +318,7 @@ function StrataWidget({ wide }) {
     'div',
     { 'data-sd-root': '1', style: { position: 'relative', display: 'flex', flexDirection: 'column', gap: 6, width: '100%', minWidth: 0 } },
     expanded
-      ? React.createElement('div', { style: { position: 'absolute', left: 0, right: 0, bottom: 'calc(100% + 6px)', zIndex: 30, maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' } }, React.createElement(Panel, { snap, history }))
+      ? React.createElement('div', { style: { position: 'absolute', left: -2, right: -2, bottom: 'calc(100% + 6px)', zIndex: 30, maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' } }, React.createElement(Panel, { snap, history }))
       : null,
     React.createElement(
       'button',

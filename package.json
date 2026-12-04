@@ -1,6 +1,6 @@
 {
   "name": "dsh-strata-dashboard",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Compact Strata-style utilisation and efficiency gauge for the DSH sidebar: per-GPU load, VRAM, KV, encode/decode tok/s, TTFT, MTP acceptance and expert-cache hit rate.",
   "keywords": [
     "dsh",
@@ -30,6 +30,14 @@
     "README.md",
     "LICENSE"
   ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Demok123/dsh-strata-dashboard.git"
+  },
+  "homepage": "https://github.com/Demok123/dsh-strata-dashboard#readme",
+  "bugs": {
+    "url": "https://github.com/Demok123/dsh-strata-dashboard/issues"
+  },
   "engines": {
     "node": "^22.19.0 || >=24.0.0"
   },
