@@ -132,6 +132,29 @@ export function summarize(map) {
 export async function readEndpoint(endpoint, timeoutMs = 1200) {
   const base = String(endpoint.url || '').replace(/\/+$/, '');
   const started = Date.now();
+  // Strata answers its own JSON at ?json=1 (it carries disk and PCIe throughput, which the
+  // Prometheus text does not); vLLM and SGLang answer Prometheus text, so try JSON first and
+  // fall back to the text parser when the body is not the engine's JSON.
+  try {
+    const response = await fetch(`${base}/metrics?json=1`, {
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: { accept: 'application/json' },
+    });
+    if (response.ok) {
+      const text = await response.text();
+      if (text.startsWith('{')) {
+        const body = JSON.parse(text);
+        if (body && body.hardware) {
+          return { ok: true, id: endpoint.id, label: endpoint.label, url: base, ms: Date.now() - started, ...summarizeJson(body) };
+        }
+      }
+      const map = parsePrometheus(text);
+      if (map.size) return { ok: true, id: endpoint.id, label: endpoint.label, url: base, ms: Date.now() - started, ...summarize(map) };
+    }
+    if (!response.ok) return { ok: false, id: endpoint.id, label: endpoint.label, url: base, error: `HTTP ${response.status}`, ms: Date.now() - started };
+  } catch {
+    /* fall through to the text endpoint (or the error below) */
+  }
   try {
     const response = await fetch(`${base}/metrics`, {
       signal: AbortSignal.timeout(timeoutMs),
@@ -143,6 +166,69 @@ export async function readEndpoint(endpoint, timeoutMs = 1200) {
     const reason = error?.name === 'TimeoutError' || error?.name === 'AbortError' ? 'timeout' : error?.cause?.code || 'unreachable';
     return { ok: false, id: endpoint.id, label: endpoint.label, url: base, error: reason, ms: Date.now() - started };
   }
+}
+
+/**
+ * Strata's own `/metrics?json=1` body -> the same flat snapshot. It is the only source that
+ * carries the storage and PCIe throughput (`hardware.disk_read_mb`, `hardware.gpu_pcie_rx_mb`),
+ * which is what the I/O charts draw.
+ */
+export function summarizeJson(body) {
+  const engine = body.engine || {};
+  const live = body.live || {};
+  const totals = body.totals || {};
+  const hw = body.hardware || {};
+  const last = Array.isArray(body.requests) && body.requests.length ? body.requests[0] : {};
+
+  const cards = Array.isArray(hw.gpus) && hw.gpus.length
+    ? hw.gpus.map((g, i) => ({
+        index: String(g.index ?? i),
+        util: num(g.util),
+        memUsed: num(g.mem_used),
+        memTotal: num(g.mem_total),
+        temp: num(g.temp),
+        power: num(g.power),
+      }))
+    : hw.gpu_util === undefined
+      ? []
+      : [{ index: '0', util: num(hw.gpu_util), memUsed: num(hw.gpu_mem_used), memTotal: num(hw.gpu_mem_total), temp: num(hw.gpu_temp), power: num(hw.gpu_power) }];
+
+  const util = cards.length ? round(cards.reduce((s, c) => s + (c.util || 0), 0) / cards.length, 1) : undefined;
+  const draft = num(totals.drafts_offered);
+  const accept = num(totals.drafts_accepted);
+
+  return {
+    model: engine.model,
+    state: live.state,
+    running: num(live.running) ?? num(live.queued),
+    waiting: num(live.waiting) ?? num(live.queued),
+    kv: num(last.kv),
+    gpu: {
+      count: cards.length || undefined,
+      util,
+      memUsed: cards.reduce((s, c) => s + (c.memUsed || 0), 0) || undefined,
+      memTotal: cards.reduce((s, c) => s + (c.memTotal || 0), 0) || undefined,
+      temp: cards.length === 1 ? cards[0].temp : undefined,
+      power: cards.reduce((s, c) => s + (c.power || 0), 0) || undefined,
+      cards,
+    },
+    cpu: num(hw.cpu),
+    ramUsed: num(hw.ram_used),
+    ramTotal: num(hw.ram_total),
+    diskRead: num(hw.disk_read_mb),
+    diskWrite: num(hw.disk_write_mb),
+    pcieRx: num(hw.gpu_pcie_rx_mb),
+    pcieTx: num(hw.gpu_pcie_tx_mb),
+    prefill: num(live.prefill_tok_s_mean),
+    decode: num(live.tok_s) ?? num(hw.tok_s),
+    lastDecode: num(last.decode_tok_s),
+    ttft: num(last.first_engine_token_s),
+    hitRate: num(last.hit_rate),
+    mtp: draft === undefined || accept === undefined || !draft ? undefined : round(Math.min(1, accept / draft), 3),
+    promptTokens: num(totals.prompt_tokens),
+    genTokens: num(totals.output_tokens),
+    context: num(engine.max_context),
+  };
 }
 
 /**

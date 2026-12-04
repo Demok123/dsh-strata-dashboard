@@ -33,6 +33,7 @@ first (it publishes `strata:*` facts), and vLLM / SGLang through their standard 
 |---|---|
 | 占用 / utilisation | GPU ring (or one row per card: `GPU0 88% · 12.4G`), VRAM, KV cache, RAM |
 | 效率 / efficiency | encode and decode tok/s with sparklines |
+| 读写 / I/O | **disk read** MB/s, **PCIe RX** (host→GPU expert traffic), RAM in use, CPU — each with a 40-sample line |
 | 细节 | TTFT, queue (running + waiting), MTP draft acceptance, expert-cache hit rate, tok/s per 100 W, power and temperature |
 
 ## Install
@@ -81,6 +82,12 @@ Every name is optional; a missing one is dimmed, never printed as a false zero.
 | TTFT | `vllm:time_to_first_token_seconds_*` | same | `sglang:time_to_first_token_seconds` |
 | MTP | `vllm:spec_decode_num_{draft,accepted}_tokens_total` | same | — |
 | expert cache | `strata:last_hit_rate` | — | — |
+| disk read / write | `hardware.disk_read_mb` / `disk_write_mb` (JSON) | — | — |
+| PCIe RX / TX | `hardware.gpu_pcie_rx_mb` / `gpu_pcie_tx_mb` (JSON) | — | — |
+
+Strata answers two forms: the Prometheus text at `/metrics` (vLLM names + `strata:*`) and its own JSON
+at `/metrics?json=1`. The host asks for the JSON first because that is where the disk and PCIe
+throughput live, and falls back to the text form for vLLM / SGLang.
 
 Multi-GPU: every `strata:gpu_*` sample carries a `gpu="<index>"` label and is shown as its own row;
 the ring and the collapsed GPU % are the mean of the cards.

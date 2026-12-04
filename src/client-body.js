@@ -103,7 +103,9 @@ function Spark({ data, color }) {
 /** One poll for the widget: slower while collapsed, paused in a hidden tab, backed off when offline. */
 function useSnapshot(interval) {
   const [snap, setSnap] = React.useState(null);
-  const [history, setHistory] = React.useState({ decode: [], prefill: [] });
+  const [history, setHistory] = React.useState({ decode: [], prefill: [], disk: [], pcie: [], ram: [], cpu: [] });
+
+  const push = (list, value) => list.concat(typeof value === 'number' && Number.isFinite(value) ? value : 0).slice(-40);
 
   React.useEffect(() => {
     let alive = true;
@@ -124,8 +126,12 @@ function useSnapshot(interval) {
         if (body && body.ok) {
           misses = 0;
           setHistory((old) => ({
-            decode: old.decode.concat(typeof body.decode === 'number' ? body.decode : 0).slice(-40),
-            prefill: old.prefill.concat(typeof body.prefill === 'number' ? body.prefill : 0).slice(-40),
+            decode: push(old.decode, body.decode),
+            prefill: push(old.prefill, body.prefill),
+            disk: push(old.disk, body.diskRead),
+            pcie: push(old.pcie, body.pcieRx),
+            ram: push(old.ram, body.ramUsed ? body.ramUsed / 1024 ** 3 : undefined),
+            cpu: push(old.cpu, body.cpu),
           }));
           schedule(interval);
         } else {
@@ -159,6 +165,22 @@ function useSnapshot(interval) {
 
 const divider = { height: 1, background: T.border, margin: '8px 0' };
 const kvRow = { display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 11, lineHeight: '15px' };
+
+/** A small I/O cell: title, current value, and the last 40 samples as a line. */
+function Mini({ label, value, unit, data, color }) {
+  return React.createElement(
+    'div',
+    { style: { padding: '5px 7px 3px', borderRadius: T.radius, border: `1px solid ${T.border}`, background: T.bgSoft, minWidth: 0 } },
+    React.createElement('div', { style: { fontSize: 8.5, color: T.dim, letterSpacing: '.04em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, label),
+    React.createElement(
+      'div',
+      { style: { fontSize: 13, fontWeight: 650, color, fontVariantNumeric: 'tabular-nums', lineHeight: 1.25 } },
+      value,
+      React.createElement('span', { style: { fontSize: 8, fontWeight: 400, color: T.dim, marginLeft: 2 } }, unit),
+    ),
+    React.createElement(Spark, { data, color }),
+  );
+}
 
 function Panel({ snap, history }) {
   const s = snap && snap.ok ? snap : null;
@@ -259,6 +281,41 @@ function Panel({ snap, history }) {
         React.createElement('div', { style: { fontSize: 16, fontWeight: 650, color: GREEN, fontVariantNumeric: 'tabular-nums', lineHeight: 1.15 } }, rate(s?.decode), React.createElement('span', { style: { fontSize: 9, fontWeight: 400, color: T.dim, marginLeft: 3 } }, 'tok/s')),
         React.createElement(Spark, { data: history.decode, color: GREEN }),
       ),
+    ),
+
+    React.createElement('div', { style: divider }),
+
+    React.createElement(
+      'div',
+      { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 } },
+      React.createElement(Mini, {
+        label: tx('磁盘读 DISK', 'DISK read'),
+        value: typeof s?.diskRead === 'number' ? (s.diskRead >= 1024 ? (s.diskRead / 1024).toFixed(1) : s.diskRead.toFixed(1)) : '—',
+        unit: typeof s?.diskRead === 'number' && s.diskRead >= 1024 ? 'GB/s' : 'MB/s',
+        data: history.disk,
+        color: '#a78bfa',
+      }),
+      React.createElement(Mini, {
+        label: 'PCIE RX',
+        value: typeof s?.pcieRx === 'number' ? (s.pcieRx >= 1024 ? (s.pcieRx / 1024).toFixed(1) : s.pcieRx.toFixed(1)) : '—',
+        unit: typeof s?.pcieRx === 'number' && s.pcieRx >= 1024 ? 'GB/s' : 'MB/s',
+        data: history.pcie,
+        color: AMBER,
+      }),
+      React.createElement(Mini, {
+        label: tx('内存 RAM', 'RAM in use'),
+        value: gb(s?.ramUsed),
+        unit: `/${gb(s?.ramTotal)}G`,
+        data: history.ram,
+        color: '#60a5fa',
+      }),
+      React.createElement(Mini, {
+        label: 'CPU',
+        value: typeof s?.cpu === 'number' ? String(Math.round(s.cpu)) : '—',
+        unit: '%',
+        data: history.cpu,
+        color: GREEN,
+      }),
     ),
 
     React.createElement('div', { style: divider }),
