@@ -196,13 +196,18 @@ export function summarizeJson(body) {
   const util = cards.length ? round(cards.reduce((s, c) => s + (c.util || 0), 0) / cards.length, 1) : undefined;
   const draft = num(totals.drafts_offered);
   const accept = num(totals.drafts_accepted);
+  // the JSON has no kv_cache_usage_perc: it is the running request's share of the context, the
+  // same number the Prometheus form reports (`live.prompt_tokens + live.generated` over `max_context`)
+  const busy = live.state === 'reading' || live.state === 'generating';
+  const used = busy ? (num(live.prompt_tokens) || 0) + (num(live.generated) || 0) : 0;
+  const context = num(engine.max_context);
 
   return {
     model: engine.model,
     state: live.state,
     running: num(live.running) ?? num(live.queued),
     waiting: num(live.waiting) ?? num(live.queued),
-    kv: num(last.kv),
+    kv: context ? round(Math.min(1, used / context), 3) : undefined,
     gpu: {
       count: cards.length || undefined,
       util,

@@ -8,11 +8,11 @@ Built for an OpenAI-compatible engine wired into DSH — [Strata](https://github
 first (it publishes `strata:*` facts), and vLLM / SGLang through their standard vLLM-named metrics.
 
 <p align="center">
-  <img src="docs/pill.png" width="420" alt="the collapsed pill in the sidebar foot">
-  &nbsp;
-  <img src="docs/panel.png" width="300" alt="the expanded panel: utilisation and efficiency">
+  <img src="docs/panel.png" width="300" alt="the expanded panel: utilisation, efficiency and I/O">
+  <br>
+  <img src="docs/pill.png" width="380" alt="the collapsed pill in the sidebar foot">
 </p>
-<p align="center"><sub>left: the pill in the sidebar foot · right: the panel (engine idle, model unloaded)</sub></p>
+<p align="center"><sub>panel while generating · the collapsed pill in the sidebar foot</sub></p>
 
 ## What it shows
 

@@ -50,7 +50,7 @@ expect('single temp', single.gpu.temp, 61);
 // Strata's own JSON carries the storage / PCIe throughput the text form does not.
 const json = summarizeJson({
   engine: { model: 'qwen4-35b-a3b', max_context: 1048576 },
-  live: { state: 'generating', tok_s: 88.1, prefill_tok_s_mean: 3100, running: 1, waiting: 0 },
+  live: { state: 'generating', tok_s: 88.1, prefill_tok_s_mean: 3100, running: 1, waiting: 0, prompt_tokens: 12000, generated: 3000 },
   totals: { prompt_tokens: 30, output_tokens: 86, drafts_offered: 65, drafts_accepted: 51 },
   requests: [{ decode_tok_s: 85.7, hit_rate: 0.822, first_engine_token_s: 0.31 }],
   hardware: {
@@ -68,6 +68,7 @@ expect('json cards', json.gpu.cards.length, 1);
 expect('json util', json.gpu.util, 91);
 expect('json ttft', json.ttft, 0.31);
 expect('json hit', json.hitRate, 0.822);
+expect('json kv', json.kv, 0.014);
 
 console.log(bad.length ? `FAIL\n${bad.join('\n')}` : `PASS ${s.gpu.cards.length} GPUs, decode ${s.decode}, ctx ${s.context}, disk ${json.diskRead} MB/s`);
 process.exit(bad.length ? 1 : 0);
