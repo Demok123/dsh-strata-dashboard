@@ -7,7 +7,12 @@ local engine, and **how efficiently** is it producing tokens.
 Built for an OpenAI-compatible engine wired into DSH — [Strata](https://github.com/Niko1221/Strata)
 first (it publishes `strata:*` facts), and vLLM / SGLang through their standard vLLM-named metrics.
 
-<p align="center">collapsed pill · expanded panel</p>
+<p align="center">
+  <img src="docs/pill.png" width="420" alt="the collapsed pill in the sidebar foot">
+  &nbsp;
+  <img src="docs/panel.png" width="300" alt="the expanded panel: utilisation and efficiency">
+</p>
+<p align="center"><sub>left: the pill in the sidebar foot · right: the panel (engine idle, model unloaded)</sub></p>
 
 ## What it shows
 
