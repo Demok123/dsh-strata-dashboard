@@ -245,9 +245,12 @@ function Panel({ snap, history, peak }) {
   const cards = Array.isArray(gpu.cards) ? gpu.cards : [];
   const age = snap?.at ? Math.max(0, Math.round((Date.now() - new Date(snap.at).getTime()) / 1000)) : null;
   const efficiency = typeof s?.decode === 'number' && gpu.power ? (s.decode / gpu.power) * 100 : undefined;
-  // how far the reply in flight is through its own cap: generated / max_tokens, the same number
-  // Strata's own page draws (the server runs with fit_max_tokens=false, so max_tokens is the request's)
-  const replyProgress = typeof s?.progress === 'number' ? s.progress : undefined;
+  // The reply arc: DSH asks for whatever is left of the context, so generated / max_tokens is always
+  // ~0 (a 3k reply against a 670k cap). A normal turn is a few thousand tokens, so the arc is drawn
+  // against an 8K soft budget and saturates at 100% for a longer one.
+  const generated = typeof s?.generated === 'number' ? s.generated : undefined;
+  const replyCap = Math.min(8192, typeof s?.maxTokens === 'number' && s.maxTokens > 0 ? s.maxTokens : 8192);
+  const replyProgress = generated === undefined ? undefined : Math.min(1, generated / replyCap);
   // and how far the prompt read is: prompt_read / prompt_total, the outer arc while reading
   const reading = s?.state === 'reading';
   const prefillProgress = typeof s?.prefillProgress === 'number' ? s.prefillProgress : undefined;

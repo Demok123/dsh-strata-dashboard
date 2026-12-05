@@ -1,6 +1,6 @@
 {
   "name": "dsh-strata-dashboard",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "??? Not sufficiently tested - read the disclaimer. Compact Strata-style utilisation/efficiency gauge for the DSH sidebar: per-GPU load, VRAM/KV, encode/decode tok/s, TTFT, MTP acceptance and disk/PCIe I/O.",
   "keywords": [
     "dsh",
