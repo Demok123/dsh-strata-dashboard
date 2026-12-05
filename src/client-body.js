@@ -74,6 +74,39 @@ function Ring({ value, size = 56, stroke = 5, label, color }) {
   );
 }
 
+/** Two arcs on one ring: the prompt being read (outer) and the reply being written (inner). */
+function DualRing({ outer, inner, size = 46, stroke = 3.4, label }) {
+  const clamp = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
+  const v1 = clamp(outer);
+  const v2 = clamp(inner);
+  const r1 = (size - stroke) / 2;
+  const r2 = Math.max(4, r1 - stroke - 2);
+  const c1 = 2 * Math.PI * r1;
+  const c2 = 2 * Math.PI * r2;
+  const mid = size / 2;
+  const arc = (r, c, v, color) =>
+    React.createElement('circle', {
+      cx: mid, cy: mid, r, fill: 'none',
+      stroke: color, strokeWidth: stroke, strokeLinecap: 'round',
+      strokeDasharray: `${c * v} ${c}`,
+      transform: `rotate(-90 ${mid} ${mid})`,
+      style: { transition: 'stroke-dasharray .4s ease' },
+    });
+  return React.createElement(
+    'svg',
+    { width: size, height: size, viewBox: `0 0 ${size} ${size}`, style: { display: 'block', flex: '0 0 auto' } },
+    React.createElement('circle', { cx: mid, cy: mid, r: r1, fill: 'none', stroke: T.track, strokeWidth: stroke }),
+    React.createElement('circle', { cx: mid, cy: mid, r: r2, fill: 'none', stroke: T.track, strokeWidth: stroke }),
+    arc(r1, c1, v1, CYAN),
+    arc(r2, c2, v2, AMBER),
+    React.createElement(
+      'text',
+      { x: '50%', y: '50%', dy: '0.35em', textAnchor: 'middle', fill: T.text, style: { fontSize: Math.round(size * 0.28), fontWeight: 650, fontVariantNumeric: 'tabular-nums' } },
+      label,
+    ),
+  );
+}
+
 function Bar({ value, color, height = 6 }) {
   const v = typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
   return React.createElement(
@@ -194,6 +227,10 @@ function Panel({ snap, history, peak }) {
   // how far the reply in flight is through its own cap: generated / max_tokens, the same number
   // Strata's own page draws (the server runs with fit_max_tokens=false, so max_tokens is the request's)
   const replyProgress = typeof s?.progress === 'number' ? s.progress : undefined;
+  // and how far the prompt read is: prompt_read / prompt_total, the outer arc while reading
+  const reading = s?.state === 'reading';
+  const prefillProgress = typeof s?.prefillProgress === 'number' ? s.prefillProgress : undefined;
+  const activeProgress = reading ? prefillProgress : replyProgress;
   const dot = !s ? RED : s.state === 'generating' ? GREEN : s.state === 'reading' ? CYAN : AMBER;
 
   const kv = (k, v) =>
@@ -242,13 +279,13 @@ function Panel({ snap, history, peak }) {
             React.createElement(
               'div',
               { style: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 } },
-              React.createElement(Ring, {
-                value: replyProgress,
-                size: 42,
-                stroke: 4,
-                color: replyProgress === undefined ? GREY : AMBER,
+              React.createElement(DualRing, {
+                outer: reading ? prefillProgress : 1,
+                inner: replyProgress,
+                size: 46,
+                label: typeof activeProgress === 'number' ? `${Math.round(activeProgress * 100)}` : '—',
               }),
-              React.createElement('span', { style: { fontSize: 8.5, color: T.dim, letterSpacing: '.05em' } }, tx('回复 tok', 'reply tok')),
+              React.createElement('span', { style: { fontSize: 8.5, color: T.dim, letterSpacing: '.05em' } }, reading ? tx('预填', 'prefill') : tx('回复', 'reply')),
             ),
           ),
           React.createElement(
@@ -266,7 +303,7 @@ function Panel({ snap, history, peak }) {
             'div',
             { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 9, color: T.dim, letterSpacing: '.05em' } },
             React.createElement('span', null, `${cards.length} × GPU`),
-            React.createElement(Ring, { value: replyProgress, size: 20, stroke: 2.4, color: replyProgress === undefined ? GREY : AMBER }),
+            React.createElement(DualRing, { outer: reading ? prefillProgress : 1, inner: replyProgress, size: 22, stroke: 2.2, label: typeof activeProgress === 'number' ? `${Math.round(activeProgress * 100)}` : '—' }),
             React.createElement('span', { style: { marginLeft: 'auto' } }, `KV ${typeof s?.kv === 'number' ? Math.round(s.kv * 100) + '%' : '—'} · RAM ${gb(s?.ramUsed)}G`),
           ),
           cards.map((card) =>

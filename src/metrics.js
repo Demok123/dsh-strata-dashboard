@@ -234,6 +234,13 @@ export function summarizeJson(body) {
       num(live.max_tokens) > 0 && num(live.generated) !== undefined
         ? round(Math.min(1, num(live.generated) / num(live.max_tokens)), 4)
         : undefined,
+    // the prompt being read, for the outer arc while the engine is in `reading`
+    promptRead: num(live.prompt_read),
+    promptTotal: num(live.prompt_total),
+    prefillProgress:
+      num(live.prompt_total) > 0 && num(live.prompt_read) !== undefined
+        ? round(Math.min(1, num(live.prompt_read) / num(live.prompt_total)), 4)
+        : undefined,
     lastDecode: num(last.decode_tok_s),
     ttft: num(last.first_engine_token_s),
     hitRate: num(last.hit_rate),
