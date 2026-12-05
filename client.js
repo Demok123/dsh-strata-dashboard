@@ -212,10 +212,9 @@ function Panel({ snap, history, peak }) {
   const cards = Array.isArray(gpu.cards) ? gpu.cards : [];
   const age = snap?.at ? Math.max(0, Math.round((Date.now() - new Date(snap.at).getTime()) / 1000)) : null;
   const efficiency = typeof s?.decode === 'number' && gpu.power ? (s.decode / gpu.power) * 100 : undefined;
-  // the reply in flight: tokens written so far, drawn against the longest reply seen this session
-  // (the engine's live.max_tokens is the slot's remaining context, not the request's cap)
-  const generated = typeof s?.generated === 'number' ? s.generated : undefined;
-  const replyProgress = generated === undefined ? undefined : Math.min(1, generated / Math.max(64, peak || 64));
+  // how far the reply in flight is through its own cap: generated / max_tokens, the same number
+  // Strata's own page draws (the server runs with fit_max_tokens=false, so max_tokens is the request's)
+  const replyProgress = typeof s?.progress === 'number' ? s.progress : undefined;
   const dot = !s ? RED : s.state === 'generating' ? GREEN : s.state === 'reading' ? CYAN : AMBER;
 
   const kv = (k, v) =>
@@ -269,7 +268,6 @@ function Panel({ snap, history, peak }) {
                 size: 42,
                 stroke: 4,
                 color: replyProgress === undefined ? GREY : AMBER,
-                label: generated === undefined ? '—' : String(generated),
               }),
               React.createElement('span', { style: { fontSize: 8.5, color: T.dim, letterSpacing: '.05em' } }, tx('回复 tok', 'reply tok')),
             ),
@@ -289,7 +287,7 @@ function Panel({ snap, history, peak }) {
             'div',
             { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 9, color: T.dim, letterSpacing: '.05em' } },
             React.createElement('span', null, `${cards.length} × GPU`),
-            React.createElement(Ring, { value: replyProgress, size: 20, stroke: 2.4, color: replyProgress === undefined ? GREY : AMBER, label: generated === undefined ? '—' : String(generated) }),
+            React.createElement(Ring, { value: replyProgress, size: 20, stroke: 2.4, color: replyProgress === undefined ? GREY : AMBER }),
             React.createElement('span', { style: { marginLeft: 'auto' } }, `KV ${typeof s?.kv === 'number' ? Math.round(s.kv * 100) + '%' : '—'} · RAM ${gb(s?.ramUsed)}G`),
           ),
           cards.map((card) =>

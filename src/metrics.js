@@ -226,9 +226,14 @@ export function summarizeJson(body) {
     pcieTx: num(hw.gpu_pcie_tx_mb),
     prefill: num(live.prefill_tok_s_mean),
     decode: num(live.tok_s) ?? num(hw.tok_s),
-    // tokens written so far in the running reply (the ring scales this against the longest reply seen;
-    // `live.max_tokens` is the slot's remaining context, not the request's cap)
+    // the running reply: tokens written, its own cap, and the share of that cap already written
+    // (same formula Strata's own page uses for its progress bar)
     generated: num(live.generated),
+    maxTokens: num(live.max_tokens),
+    progress:
+      num(live.max_tokens) > 0 && num(live.generated) !== undefined
+        ? round(Math.min(1, num(live.generated) / num(live.max_tokens)), 4)
+        : undefined,
     lastDecode: num(last.decode_tok_s),
     ttft: num(last.first_engine_token_s),
     hitRate: num(last.hit_rate),
