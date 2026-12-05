@@ -71,25 +71,26 @@ function rate(v) {
 
 const gb = (bytes) => (typeof bytes === 'number' && Number.isFinite(bytes) ? (bytes / 1024 ** 3).toFixed(1) : '—');
 
-function Ring({ value, size = 56, stroke = 5 }) {
+function Ring({ value, size = 56, stroke = 5, label, color }) {
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   const v = typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+  const text = label !== undefined ? label : typeof value === 'number' ? `${Math.round(v * 100)}` : '—';
   return React.createElement(
     'svg',
     { width: size, height: size, viewBox: `0 0 ${size} ${size}`, style: { display: 'block', flex: '0 0 auto' } },
     React.createElement('circle', { cx: size / 2, cy: size / 2, r, fill: 'none', stroke: T.track, strokeWidth: stroke }),
     React.createElement('circle', {
       cx: size / 2, cy: size / 2, r, fill: 'none',
-      stroke: CYAN, strokeWidth: stroke, strokeLinecap: 'round',
+      stroke: color || CYAN, strokeWidth: stroke, strokeLinecap: 'round',
       strokeDasharray: `${c * v} ${c}`,
       transform: `rotate(-90 ${size / 2} ${size / 2})`,
       style: { transition: 'stroke-dasharray .4s ease' },
     }),
     React.createElement(
       'text',
-      { x: '50%', y: '50%', dy: '0.35em', textAnchor: 'middle', fill: T.text, style: { fontSize: Math.round(size * 0.3), fontWeight: 650, fontVariantNumeric: 'tabular-nums' } },
-      typeof value === 'number' ? `${Math.round(v * 100)}` : '—',
+      { x: '50%', y: '50%', dy: '0.35em', textAnchor: 'middle', fill: T.text, style: { fontSize: Math.round(size * (String(text).length > 3 ? 0.24 : 0.3)), fontWeight: 650, fontVariantNumeric: 'tabular-nums' } },
+      text,
     ),
   );
 }
@@ -124,6 +125,7 @@ function Spark({ data, color }) {
 /** One poll for the widget: slower while collapsed, paused in a hidden tab, backed off when offline. */
 function useSnapshot(interval) {
   const [snap, setSnap] = React.useState(null);
+  const [peak, setPeak] = React.useState(64); // longest reply seen: the reply ring's full scale
   const [history, setHistory] = React.useState({ decode: [], prefill: [], disk: [], pcie: [], ram: [], cpu: [] });
 
   const push = (list, value) => list.concat(typeof value === 'number' && Number.isFinite(value) ? value : 0).slice(-40);
@@ -146,6 +148,7 @@ function useSnapshot(interval) {
         setSnap(body);
         if (body && body.ok) {
           misses = 0;
+          if (typeof body.generated === 'number' && body.generated > 0) setPeak((old) => Math.max(old, body.generated));
           setHistory((old) => ({
             decode: push(old.decode, body.decode),
             prefill: push(old.prefill, body.prefill),
@@ -181,7 +184,7 @@ function useSnapshot(interval) {
     };
   }, [interval]);
 
-  return { snap, history };
+  return { snap, history, peak };
 }
 
 const divider = { height: 1, background: T.border, margin: '8px 0' };
@@ -203,12 +206,16 @@ function Mini({ label, value, unit, data, color }) {
   );
 }
 
-function Panel({ snap, history }) {
+function Panel({ snap, history, peak }) {
   const s = snap && snap.ok ? snap : null;
   const gpu = (s && s.gpu) || {};
   const cards = Array.isArray(gpu.cards) ? gpu.cards : [];
   const age = snap?.at ? Math.max(0, Math.round((Date.now() - new Date(snap.at).getTime()) / 1000)) : null;
   const efficiency = typeof s?.decode === 'number' && gpu.power ? (s.decode / gpu.power) * 100 : undefined;
+  // the reply in flight: tokens written so far, drawn against the longest reply seen this session
+  // (the engine's live.max_tokens is the slot's remaining context, not the request's cap)
+  const generated = typeof s?.generated === 'number' ? s.generated : undefined;
+  const replyProgress = generated === undefined ? undefined : Math.min(1, generated / Math.max(64, peak || 64));
   const dot = !s ? RED : s.state === 'generating' ? GREEN : s.state === 'reading' ? CYAN : AMBER;
 
   const kv = (k, v) =>
@@ -247,9 +254,25 @@ function Panel({ snap, history }) {
           { style: { display: 'flex', gap: 10, alignItems: 'center' } },
           React.createElement(
             'div',
-            { style: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 } },
-            React.createElement(Ring, { value: typeof gpu.util === 'number' ? gpu.util / 100 : undefined }),
-            React.createElement('span', { style: { fontSize: 9, color: T.dim, letterSpacing: '.05em' } }, 'GPU'),
+            { style: { display: 'flex', gap: 4, flex: '0 0 auto' } },
+            React.createElement(
+              'div',
+              { style: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 } },
+              React.createElement(Ring, { value: typeof gpu.util === 'number' ? gpu.util / 100 : undefined, size: 42, stroke: 4 }),
+              React.createElement('span', { style: { fontSize: 8.5, color: T.dim, letterSpacing: '.05em' } }, 'GPU'),
+            ),
+            React.createElement(
+              'div',
+              { style: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 } },
+              React.createElement(Ring, {
+                value: replyProgress,
+                size: 42,
+                stroke: 4,
+                color: replyProgress === undefined ? GREY : AMBER,
+                label: generated === undefined ? '—' : String(generated),
+              }),
+              React.createElement('span', { style: { fontSize: 8.5, color: T.dim, letterSpacing: '.05em' } }, tx('回复 tok', 'reply tok')),
+            ),
           ),
           React.createElement(
             'div',
@@ -266,6 +289,7 @@ function Panel({ snap, history }) {
             'div',
             { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 9, color: T.dim, letterSpacing: '.05em' } },
             React.createElement('span', null, `${cards.length} × GPU`),
+            React.createElement(Ring, { value: replyProgress, size: 20, stroke: 2.4, color: replyProgress === undefined ? GREY : AMBER, label: generated === undefined ? '—' : String(generated) }),
             React.createElement('span', { style: { marginLeft: 'auto' } }, `KV ${typeof s?.kv === 'number' ? Math.round(s.kv * 100) + '%' : '—'} · RAM ${gb(s?.ramUsed)}G`),
           ),
           cards.map((card) =>
@@ -364,7 +388,7 @@ function Panel({ snap, history }) {
 
 function StrataWidget({ wide }) {
   const [open, setOpen] = React.useState(false);
-  const { snap, history } = useSnapshot(open ? 1200 : 2500);
+  const { snap, history, peak } = useSnapshot(open ? 1200 : 2500);
   const s = snap && snap.ok ? snap : null;
   const util = s && typeof s.gpu?.util === 'number' ? s.gpu.util / 100 : undefined;
   const cards = s && s.gpu && Array.isArray(s.gpu.cards) ? s.gpu.cards.length : 0;
@@ -375,7 +399,7 @@ function StrataWidget({ wide }) {
     'div',
     { 'data-sd-root': '1', style: { position: 'relative', display: 'flex', flexDirection: 'column', gap: 6, width: '100%', minWidth: 0 } },
     expanded
-      ? React.createElement('div', { style: { position: 'absolute', left: -2, right: -2, bottom: 'calc(100% + 6px)', zIndex: 30, maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' } }, React.createElement(Panel, { snap, history }))
+      ? React.createElement('div', { style: { position: 'absolute', left: -2, right: -2, bottom: 'calc(100% + 6px)', zIndex: 30, maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' } }, React.createElement(Panel, { snap, history, peak }))
       : null,
     React.createElement(
       'button',

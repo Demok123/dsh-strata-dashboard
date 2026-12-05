@@ -1,4 +1,4 @@
-import { parsePrometheus, summarize, summarizeJson } from '../src/metrics.js';
+﻿import { parsePrometheus, summarize, summarizeJson } from '../src/metrics.js';
 
 const sample = `vllm:num_requests_running{model_name="qwen4-35b"} 1
 vllm:num_requests_waiting{model_name="qwen4-35b"} 0
@@ -69,6 +69,7 @@ expect('json util', json.gpu.util, 91);
 expect('json ttft', json.ttft, 0.31);
 expect('json hit', json.hitRate, 0.822);
 expect('json kv', json.kv, 0.014);
+expect('json generated', json.generated, 3000);
 
 console.log(bad.length ? `FAIL\n${bad.join('\n')}` : `PASS ${s.gpu.cards.length} GPUs, decode ${s.decode}, ctx ${s.context}, disk ${json.diskRead} MB/s`);
 process.exit(bad.length ? 1 : 0);

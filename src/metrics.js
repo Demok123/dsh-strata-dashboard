@@ -226,6 +226,9 @@ export function summarizeJson(body) {
     pcieTx: num(hw.gpu_pcie_tx_mb),
     prefill: num(live.prefill_tok_s_mean),
     decode: num(live.tok_s) ?? num(hw.tok_s),
+    // tokens written so far in the running reply (the ring scales this against the longest reply seen;
+    // `live.max_tokens` is the slot's remaining context, not the request's cap)
+    generated: num(live.generated),
     lastDecode: num(last.decode_tok_s),
     ttft: num(last.first_engine_token_s),
     hitRate: num(last.hit_rate),
