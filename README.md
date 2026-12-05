@@ -1,5 +1,24 @@
 # dsh-strata-dashboard
 
+> ## ⚠️ 免责声明（宇宙级，用之前先读完）
+>
+> **本项目没有经过足够充分的测试。** 只在一台 Windows 机器、一张 RTX 4090 Laptop、一个 Strata 版本、
+> 一种 DSH 版本上跑过；没有跨平台矩阵、没有异常注入、没有长时间 soak、没有针对畸形 `/metrics` 响应的对抗测试。
+> **能显示数字 ≠ 数字正确 ≠ 可以据此做决策。**
+>
+> 1. **数字可能是错的。** 解析器只认它认识的指标名；引擎改了字段名、单位或含义，它会安静地显示旧值或 `—`，不会报错。
+> 2. **可能让界面崩。** 面板是跑在你侧栏里的 React 组件，异常数据、超长模型名、极小窗口都可能触发渲染问题。
+> 3. **可能误导容量规划。** 显存/内存/KV 读数来自引擎自报，可能与 `nvidia-smi` / 任务管理器不一致。
+> 4. **会连你的本地端口。** host 半边会去试 8080/30000/8000；端点配错时它只说“未连接”，不会告诉你连到了别的服务。
+> 5. **未经安全审计。** 没有依赖审计、没有 SBOM、没有构建签名；安装即表示你信任这个仓库的产物。
+> 6. **无担保。** 除 MIT 的免责条款外，不提供任何明示或暗示担保（适销性、特定用途、不中断、无错误）。
+> 7. **责任限制。** 作者与贡献者不对任何直接或间接损失负责 —— 包括误判显存导致的 OOM、错误的容量决策、
+>    演示翻车、商业损失，以及**宇宙的热寂**。
+> 8. **这不是监控系统。** 不要用它替代 Prometheus/Grafana 做生产告警：它没有持久化、没有告警、没有 SLO。
+>
+> 用之前请自己核对：端点是不是你想看的那个引擎、数字能不能用 `nvidia-smi` / `/metrics` 复现、
+> 出问题能不能一键卸掉（`Settings → Plugins → remove`）。
+
 A compact **Strata-style** gauge for [DeepSeek Harness](https://github.com/deepseek-ai) (DSH), living
 in the left sidebar foot next to Settings. It answers two questions at a glance: **how loaded** is the
 local engine, and **how efficiently** is it producing tokens.

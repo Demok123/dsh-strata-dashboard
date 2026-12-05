@@ -1,7 +1,7 @@
 {
   "name": "dsh-strata-dashboard",
-  "version": "0.3.1",
-  "description": "Compact Strata-style utilisation and efficiency gauge for the DSH sidebar: per-GPU load, VRAM, KV, encode/decode tok/s, TTFT, MTP acceptance and expert-cache hit rate.",
+  "version": "0.3.2",
+  "description": "⚠️ Not sufficiently tested - read the disclaimer. Compact Strata-style utilisation/efficiency gauge for the DSH sidebar: per-GPU load, VRAM/KV, encode/decode tok/s, TTFT, MTP acceptance and disk/PCIe I/O.",
   "keywords": [
     "dsh",
     "deepseek-harness",
