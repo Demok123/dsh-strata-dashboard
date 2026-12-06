@@ -244,7 +244,13 @@ function Panel({ snap, history, peak }) {
   const gpu = (s && s.gpu) || {};
   const cards = Array.isArray(gpu.cards) ? gpu.cards : [];
   const age = snap?.at ? Math.max(0, Math.round((Date.now() - new Date(snap.at).getTime()) / 1000)) : null;
-  const efficiency = typeof s?.decode === 'number' && gpu.power ? (s.decode / gpu.power) * 100 : undefined;
+  // how many routed experts are resident in VRAM, out of the model's total
+  const slots = typeof s?.expertSlots === 'number' ? s.expertSlots : undefined;
+  const expertsTotal = typeof s?.experts === 'number' ? s.experts : undefined;
+  const residentText =
+    slots !== undefined && expertsTotal
+      ? `${slots.toLocaleString('en-US')}/${expertsTotal.toLocaleString('en-US')} (${Math.round((100 * slots) / expertsTotal)}%)`
+      : '—';
   // The reply arc: DSH asks for whatever is left of the context, so generated / max_tokens is always
   // ~0 (a 3k reply against a 670k cap). A normal turn is a few thousand tokens, so the arc is drawn
   // against an 8K soft budget and saturates at 100% for a longer one.
@@ -410,7 +416,7 @@ function Panel({ snap, history, peak }) {
       kv(tx('队列', 'queue'), `${s?.running ?? '—'} + ${s?.waiting ?? '—'}`),
       kv('MTP', typeof s?.mtp === 'number' ? `${Math.round(s.mtp * 100)}%` : '—'),
       kv(tx('专家命中', 'expert hit'), typeof s?.hitRate === 'number' ? `${Math.round(s.hitRate * 100)}%` : '—'),
-      kv(tx('效率', 'efficiency'), typeof efficiency === 'number' ? `${efficiency.toFixed(0)} tok/s/100W` : '—'),
+      kv(tx('专家驻留', 'experts in VRAM'), residentText),
       kv(tx('功耗/温度', 'power/temp'), `${gpu.power ? `${Math.round(gpu.power)} W` : '—'}${gpu.temp ? ` · ${Math.round(gpu.temp)}°` : ''}`),
     ),
 

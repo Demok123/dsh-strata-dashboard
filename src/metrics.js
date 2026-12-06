@@ -219,8 +219,7 @@ export function summarizeJson(body) {
     },
     cpu: num(hw.cpu),
     ramUsed: num(hw.ram_used),
-    ramTotal: num(hw.ram_total),
-    diskRead: num(hw.disk_read_mb),
+    ramTotal: num(hw.ram_total),    diskRead: num(hw.disk_read_mb),
     diskWrite: num(hw.disk_write_mb),
     pcieRx: num(hw.gpu_pcie_rx_mb),
     pcieTx: num(hw.gpu_pcie_tx_mb),
@@ -248,6 +247,9 @@ export function summarizeJson(body) {
     promptTokens: num(totals.prompt_tokens),
     genTokens: num(totals.output_tokens),
     context: num(engine.max_context),
+    // how many routed experts are resident in VRAM out of the model's total
+    expertSlots: num(engine.expert_slots),
+    experts: num(engine.experts),
   };
 }
 
