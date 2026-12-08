@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Strata 仪表盘",
+    "description": "DSH 侧栏底部的紧凑 Strata 风格仪表：GPU 负载、VRAM/KV、生成/预填 tok/s 双曲线图、CPU/内存、专家驻留、TTFT、MTP 接受率与磁盘/PCIe I/O。右键图表标题可切换曲线数据。支持 Strata、vLLM 和 SGLang。未经充分测试——使用前请阅读 README 中的免责声明。"
+  }
+}

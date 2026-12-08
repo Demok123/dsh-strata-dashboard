@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Strata dashboard",
+    "description": "A compact Strata-style gauge in the DSH sidebar foot: GPU load, VRAM/KV, decode/encode tok/s on one dual-curve chart, CPU/RAM, expert residency, TTFT, MTP acceptance and disk/PCIe I/O. Right-click a chart title to switch its curves. Works with Strata, vLLM and SGLang. Not sufficiently tested — read the disclaimer in the README."
+  }
+}

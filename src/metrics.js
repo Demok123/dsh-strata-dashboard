@@ -125,6 +125,13 @@ export function summarize(map) {
     promptTokens: num(one(map, 'vllm:prompt_tokens_total')),
     genTokens: num(one(map, 'vllm:generation_tokens_total')),
     context: num(one(map, 'strata:engine_max_context')),
+    powerLimit: undefined,
+    pcieBottleneck: undefined,
+    hardwareStatic: undefined,
+    cacheRequests: undefined,
+    cacheRequestsReused: undefined,
+    cacheReusedTokens: undefined,
+    cachePromptTokens: undefined,
   };
 }
 
@@ -223,6 +230,8 @@ export function summarizeJson(body) {
     diskWrite: num(hw.disk_write_mb),
     pcieRx: num(hw.gpu_pcie_rx_mb),
     pcieTx: num(hw.gpu_pcie_tx_mb),
+    powerLimit: num(hw.gpu_power_limit),
+    pcieBottleneck: hw.gpu_pcie_bottleneck && typeof hw.gpu_pcie_bottleneck === 'object' ? hw.gpu_pcie_bottleneck : undefined,
     prefill: num(live.prefill_tok_s_mean),
     decode: num(live.tok_s) ?? num(hw.tok_s),
     // the running reply: tokens written, its own cap, and the share of that cap already written
@@ -250,6 +259,13 @@ export function summarizeJson(body) {
     // how many routed experts are resident in VRAM out of the model's total
     expertSlots: num(engine.expert_slots),
     experts: num(engine.experts),
+    // what the machine is (for titles/tooltips); Strata-only, absent for vLLM/SGLang
+    hardwareStatic: body.hardware_static && typeof body.hardware_static === 'object' ? body.hardware_static : undefined,
+    // prefix-cache counters: requests_reused / requests, reused_tokens / prompt_tokens
+    cacheRequests: num(body.conversation_cache?.requests),
+    cacheRequestsReused: num(body.conversation_cache?.requests_reused),
+    cacheReusedTokens: num(body.conversation_cache?.reused_tokens),
+    cachePromptTokens: num(body.conversation_cache?.prompt_tokens),
   };
 }
 

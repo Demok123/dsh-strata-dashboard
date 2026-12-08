@@ -9,7 +9,7 @@
 > 1. **数字可能是错的。** 解析器只认它认识的指标名；引擎改了字段名、单位或含义，它会安静地显示旧值或 `—`，不会报错。
 > 2. **可能让界面崩。** 面板是跑在你侧栏里的 React 组件，异常数据、超长模型名、极小窗口都可能触发渲染问题。
 > 3. **可能误导容量规划。** 显存/内存/KV 读数来自引擎自报，可能与 `nvidia-smi` / 任务管理器不一致。
-> 4. **会连你的本地端口。** host 半边会去试 8080/30000/8000；端点配错时它只说“未连接”，不会告诉你连到了别的服务。
+> 4. **会连你的本地端口。** host 半边会去试 8080/30000/8000；端点配错时它只说"未连接"，不会告诉你连到了别的服务。
 > 5. **未经安全审计。** 没有依赖审计、没有 SBOM、没有构建签名；安装即表示你信任这个仓库的产物。
 > 6. **无担保。** 除 MIT 的免责条款外，不提供任何明示或暗示担保（适销性、特定用途、不中断、无错误）。
 > 7. **责任限制。** 作者与贡献者不对任何直接或间接损失负责 —— 包括误判显存导致的 OOM、错误的容量决策、
@@ -51,9 +51,17 @@ first (it publishes `strata:*` facts), and vLLM / SGLang through their standard 
 | section | contents |
 |---|---|
 | 占用 / utilisation | GPU ring (or one row per card: `GPU0 88% · 12.4G`), VRAM, KV cache, RAM |
-| 效率 / efficiency | encode and decode tok/s with sparklines |
-| 读写 / I/O | **disk read** MB/s, **PCIe RX** (host→GPU expert traffic), RAM in use, CPU — each with a 40-sample line |
-| 细节 | TTFT, queue (running + waiting), MTP draft acceptance, expert-cache hit rate, tok/s per 100 W, power and temperature |
+| 吞吐 / throughput | **encode and decode on one dual-curve chart** with translucent fills; right-click the title to switch to GPU load/power |
+| 主机 / host | **CPU and RAM on one dual-curve chart**; right-click to switch to disk/PCIe I/O |
+| 细节 / details | TTFT, queue (running + waiting), MTP draft acceptance, expert-cache hit rate, expert residency %, power and temperature |
+
+### Chart interaction
+
+- **Two curves, one chart**: encode (cyan) and decode (green) share a sparkline with soft translucent
+  area fills so overlapping lines stay readable. Each curve scales to its own maximum.
+- **Right-click any chart title** to cycle through the data series the engine actually reports —
+  e.g. throughput ↔ GPU load/power, CPU/RAM ↔ disk/PCIe. Missing fields never appear as options.
+- The current selection is shown next to the title (e.g. `· GPU 负载/功耗`).
 
 ## Install
 
@@ -101,12 +109,14 @@ Every name is optional; a missing one is dimmed, never printed as a false zero.
 | TTFT | `vllm:time_to_first_token_seconds_*` | same | `sglang:time_to_first_token_seconds` |
 | MTP | `vllm:spec_decode_num_{draft,accepted}_tokens_total` | same | — |
 | expert cache | `strata:last_hit_rate` | — | — |
+| expert residency | `engine.expert_slots` / `engine.experts` (JSON) | — | — |
 | disk read / write | `hardware.disk_read_mb` / `disk_write_mb` (JSON) | — | — |
 | PCIe RX / TX | `hardware.gpu_pcie_rx_mb` / `gpu_pcie_tx_mb` (JSON) | — | — |
+| power limit | `hardware.gpu_power_limit` (JSON) | — | — |
 
 Strata answers two forms: the Prometheus text at `/metrics` (vLLM names + `strata:*`) and its own JSON
-at `/metrics?json=1`. The host asks for the JSON first because that is where the disk and PCIe
-throughput live, and falls back to the text form for vLLM / SGLang.
+at `/metrics?json=1`. The host asks for the JSON first because that is where the disk, PCIe and expert
+residency data live, and falls back to the text form for vLLM / SGLang.
 
 Multi-GPU: every `strata:gpu_*` sample carries a `gpu="<index>"` label and is shown as its own row;
 the ring and the collapsed GPU % are the mean of the cards.
@@ -129,6 +139,7 @@ npm test           # Prometheus parser + multi-GPU summariser
 - `index.js` — host half: config, `/state`, `/config`
 - `src/metrics.js` — Prometheus parser and the flat snapshot
 - `src/client-body.js` — the pill and the panel (inline styles, DSH tokens only)
+- `locale/en.json`, `locale/zh.json` — Plugin Manager display metadata (title + description)
 
 `client.js` is generated; edit `src/client-body.js`.
 

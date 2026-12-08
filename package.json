@@ -1,6 +1,6 @@
 {
   "name": "dsh-strata-dashboard",
-  "version": "0.5.2",
+  "version": "0.5.4",
   "description": "??? Not sufficiently tested - read the disclaimer. Compact Strata-style utilisation/efficiency gauge for the DSH sidebar: per-GPU load, VRAM/KV, encode/decode tok/s, TTFT, MTP acceptance and disk/PCIe I/O.",
   "keywords": [
     "dsh",
@@ -20,6 +20,7 @@
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
   },
   "files": [
@@ -27,6 +28,7 @@
     "client.js",
     "cordis.patch.yml",
     "src",
+    "locale/*.json",
     "README.md",
     "LICENSE"
   ],

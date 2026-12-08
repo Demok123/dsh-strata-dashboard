@@ -134,11 +134,102 @@ function Spark({ data, color }) {
   );
 }
 
+/** Two curves on one chart, each scaled to its own maximum so both stay readable. Each curve gets a
+ * soft translucent fill under it so overlapping lines stay distinguishable. */
+function DualSpark({ a, b, colorA, colorB }) {
+  const rowsA = Array.isArray(a) && a.length > 1 ? a : [0, 0];
+  const rowsB = Array.isArray(b) && b.length > 1 ? b : [0, 0];
+  const topA = Math.max(1, ...rowsA);
+  const topB = Math.max(1, ...rowsB);
+  const w = 100;
+  const h = 22;
+  const line = (rows, top) => {
+    const step = w / (rows.length - 1);
+    return rows
+      .map((v, i) => `${(i * step).toFixed(1)},${(h - Math.min(1, (v || 0) / top) * (h - 3) - 1.5).toFixed(1)}`)
+      .join(' ');
+  };
+  const area = (rows, top) => {
+    const step = w / (rows.length - 1);
+    const pts = rows.map((v, i) => `${(i * step).toFixed(1)},${(h - Math.min(1, (v || 0) / top) * (h - 3) - 1.5).toFixed(1)}`);
+    return `0,${h} ${pts.join(' ')} ${w},${h}`;
+  };
+  return React.createElement(
+    'svg',
+    { viewBox: `0 0 ${w} ${h}`, preserveAspectRatio: 'none', style: { display: 'block', width: '100%', height: 22, marginTop: 5 } },
+    React.createElement('polygon', { points: area(rowsA, topA), fill: colorA, opacity: 0.14 }),
+    React.createElement('polygon', { points: area(rowsB, topB), fill: colorB, opacity: 0.14 }),
+    React.createElement('polyline', { points: line(rowsA, topA), fill: 'none', stroke: colorA, strokeWidth: 1.4, strokeLinejoin: 'round', vectorEffect: 'non-scaling-stroke' }),
+    React.createElement('polyline', { points: line(rowsB, topB), fill: 'none', stroke: colorB, strokeWidth: 1.4, strokeLinejoin: 'round', vectorEffect: 'non-scaling-stroke' }),
+  );
+}
+
+/**
+ * One chart card with two titles and a two-curve sparkline. The first title/value sit left, the
+ * second right. Right-click either title to switch which data series the curves draw — the options
+ * are exactly the series this snapshot actually carries, so a missing engine field never appears.
+ */
+function ChartCard({ titleA, titleB, titleTip, series, colorA, colorB, valueA, valueB, unitA, unitB }) {
+  const [pick, setPick] = React.useState(0);
+  const options = (series || []).filter(Boolean);
+  const index = Math.min(pick, Math.max(0, options.length - 1));
+  const option = options[index];
+  const cycle = () => {
+    if (options.length > 1) setPick((index + 1) % options.length);
+  };
+  const titleRow = (title, align) =>
+    React.createElement(
+      'div',
+      {
+        onContextMenu: (event) => {
+          event.preventDefault();
+          cycle();
+        },
+        title: option ? `${titleTip || ''}${option.hint}` : titleTip,
+        style: {
+          fontSize: 9, color: T.dim, letterSpacing: '.05em', whiteSpace: 'nowrap', overflow: 'hidden',
+          textOverflow: 'ellipsis', textAlign: align, cursor: options.length > 1 ? 'context-menu' : 'default', userSelect: 'none',
+        },
+      },
+      title,
+      option && options.length > 1 ? React.createElement('span', { style: { marginLeft: 4, color: T.sub } }, `· ${option.label}`) : null,
+    );
+  return React.createElement(
+    'div',
+    { style: { padding: '6px 8px 5px', borderRadius: T.radius, border: `1px solid ${T.border}`, background: T.bgSoft, minWidth: 0 } },
+    React.createElement(
+      'div',
+      { style: { display: 'flex', justifyContent: 'space-between', gap: 6 } },
+      titleRow(titleA, 'left'),
+      titleRow(titleB, 'right'),
+    ),
+    React.createElement(
+      'div',
+      { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, fontVariantNumeric: 'tabular-nums', lineHeight: 1.15, whiteSpace: 'nowrap', overflow: 'hidden' } },
+      React.createElement(
+        'span',
+        { style: { fontSize: 16, fontWeight: 650, color: colorA } },
+        valueA,
+        unitA ? React.createElement('span', { style: { fontSize: 9, fontWeight: 400, color: T.dim, marginLeft: 2 } }, unitA) : null,
+      ),
+      valueB !== undefined && valueB !== null
+        ? React.createElement(
+            'span',
+            { style: { fontSize: 13, fontWeight: 650, color: colorB } },
+            valueB,
+            unitB ? React.createElement('span', { style: { fontSize: 9, fontWeight: 400, color: T.dim, marginLeft: 2 } }, unitB) : null,
+          )
+        : null,
+    ),
+    option ? React.createElement(DualSpark, { a: option.a, b: option.b, colorA, colorB }) : React.createElement(Spark, { data: [], color: colorA }),
+  );
+}
+
 /** One poll for the widget: slower while collapsed, paused in a hidden tab, backed off when offline. */
 function useSnapshot(interval) {
   const [snap, setSnap] = React.useState(null);
   const [peak, setPeak] = React.useState(64); // longest reply seen: the reply ring's full scale
-  const [history, setHistory] = React.useState({ decode: [], prefill: [], disk: [], pcie: [], ram: [], cpu: [] });
+  const [history, setHistory] = React.useState({ decode: [], prefill: [], disk: [], pcie: [], ram: [], cpu: [], gpu: [], power: [] });
 
   const push = (list, value) => list.concat(typeof value === 'number' && Number.isFinite(value) ? value : 0).slice(-40);
 
@@ -168,6 +259,8 @@ function useSnapshot(interval) {
             pcie: push(old.pcie, body.pcieRx),
             ram: push(old.ram, body.ramUsed ? body.ramUsed / 1024 ** 3 : undefined),
             cpu: push(old.cpu, body.cpu),
+            gpu: push(old.gpu, body.gpu?.util),
+            power: push(old.power, body.gpu?.power),
           }));
           schedule(interval);
         } else {
@@ -200,36 +293,44 @@ function useSnapshot(interval) {
 }
 
 const divider = { height: 1, background: T.border, margin: '8px 0' };
-const kvRow = { display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 11, lineHeight: '15px' };
+const kvRow = { display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 11, lineHeight: '15px', minWidth: 0 };
 
-/** A small I/O cell: title, current value, and the last 40 samples as a line. */
-function Mini({ label, value, unit, data, color }) {
+/** A key/value detail row. The value is the long part (e.g. `4,720/10,240 (46%)`), so when the
+ * column gets narrow it is this value that ellipsises — never the whole panel. The full text stays
+ * in the tooltip, and the label keeps its natural width. `tip` adds context to the tooltip. */
+function kv(key, value, tip) {
+  const text = typeof value === 'number' ? String(value) : value;
   return React.createElement(
     'div',
-    { style: { padding: '5px 7px 3px', borderRadius: T.radius, border: `1px solid ${T.border}`, background: T.bgSoft, minWidth: 0 } },
-    React.createElement('div', { style: { fontSize: 8.5, color: T.dim, letterSpacing: '.04em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, label),
+    { style: kvRow },
+    React.createElement('span', { style: { color: T.dim, whiteSpace: 'nowrap', flex: '0 0 auto' } }, key),
     React.createElement(
-      'div',
-      { style: { fontSize: 13, fontWeight: 650, color, fontVariantNumeric: 'tabular-nums', lineHeight: 1.25 } },
-      value,
-      React.createElement('span', { style: { fontSize: 8, fontWeight: 400, color: T.dim, marginLeft: 2 } }, unit),
+      'span',
+      {
+        title: tip ? `${text} · ${tip}` : text,
+        style: {
+          color: T.sub, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap',
+          overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0, flex: '0 1 auto', textAlign: 'right',
+        },
+      },
+      text,
     ),
-    React.createElement(Spark, { data, color }),
   );
 }
 
-function Panel({ snap, history, peak }) {
+function Panel({ snap, history, peak, hub }) {
   const s = snap && snap.ok ? snap : null;
   const gpu = (s && s.gpu) || {};
   const cards = Array.isArray(gpu.cards) ? gpu.cards : [];
   const age = snap?.at ? Math.max(0, Math.round((Date.now() - new Date(snap.at).getTime()) / 1000)) : null;
-  // how many routed experts are resident in VRAM, out of the model's total
+  // how many routed experts are resident in VRAM, out of the model's total — shown as a percentage
+  // only; the raw counts stay in the tooltip so the number is still reachable when it matters
   const slots = typeof s?.expertSlots === 'number' ? s.expertSlots : undefined;
   const expertsTotal = typeof s?.experts === 'number' ? s.experts : undefined;
-  const residentText =
-    slots !== undefined && expertsTotal
-      ? `${slots.toLocaleString('en-US')}/${expertsTotal.toLocaleString('en-US')} (${Math.round((100 * slots) / expertsTotal)}%)`
-      : '—';
+  const residentPct = slots !== undefined && expertsTotal ? Math.round((100 * slots) / expertsTotal) : undefined;
+  const residentText = residentPct !== undefined ? `${residentPct}%` : '—';
+  const residentTip =
+    residentPct !== undefined ? tx(`驻留 ${slots.toLocaleString('en-US')} / ${expertsTotal.toLocaleString('en-US')} 个专家`, `${slots.toLocaleString('en-US')} of ${expertsTotal.toLocaleString('en-US')} experts resident`) : '';
   // The reply arc: DSH asks for whatever is left of the context, so generated / max_tokens is always
   // ~0 (a 3k reply against a 670k cap). A normal turn is a few thousand tokens, so the arc is drawn
   // against an 8K soft budget and saturates at 100% for a longer one.
@@ -242,19 +343,11 @@ function Panel({ snap, history, peak }) {
   const activeProgress = reading ? prefillProgress : replyProgress;
   const dot = !s ? RED : s.state === 'generating' ? GREEN : s.state === 'reading' ? CYAN : AMBER;
 
-  const kv = (k, v) =>
-    React.createElement(
-      'div',
-      { style: kvRow },
-      React.createElement('span', { style: { color: T.dim, whiteSpace: 'nowrap' } }, k),
-      React.createElement('span', { style: { color: T.sub, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, v),
-    );
-
   return React.createElement(
     'div',
     {
       style: {
-        width: '100%', minWidth: 236, boxSizing: 'border-box', padding: '10px 12px 9px', borderRadius: T.radiusLg,
+        width: '100%', minWidth: 0, boxSizing: 'border-box', padding: '10px 12px 9px', borderRadius: T.radiusLg,
         border: `1px solid ${T.borderStrong}`, background: T.bg, color: T.text,
         boxShadow: '0 14px 38px rgba(0,0,0,.42)', fontSize: 12, lineHeight: 1.35,
       },
@@ -263,10 +356,10 @@ function Panel({ snap, history, peak }) {
       'div',
       { style: { display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 } },
       React.createElement('i', { style: { width: 6, height: 6, borderRadius: 3, background: dot, flex: '0 0 auto' } }),
-      React.createElement('span', { style: { fontSize: 12, fontWeight: 600, color: T.text } }, tx('Strata 仪表盘', 'Strata dashboard')),
+      React.createElement('span', { style: { fontSize: 12, fontWeight: 600, color: T.text, whiteSpace: 'nowrap' } }, tx('Strata 仪表盘', 'Strata dashboard')),
       React.createElement(
         'span',
-        { style: { marginLeft: 'auto', fontSize: 10, color: T.dim } },
+        { style: { marginLeft: 'auto', fontSize: 10, color: T.dim, whiteSpace: 'nowrap' } },
         s ? s.state || (s.active ? 'idle' : 'off') : tx('未连接', 'offline'),
       ),
       s && s.model ? React.createElement('span', { style: { fontSize: 10, color: T.dim, maxWidth: 90, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, s.model) : null,
@@ -300,9 +393,9 @@ function Panel({ snap, history, peak }) {
           React.createElement(
             'div',
             { style: { display: 'flex', flexDirection: 'column', gap: 6, flex: 1, minWidth: 0 } },
-            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 10 } }, React.createElement('span', { style: { width: 30, color: T.dim } }, 'VRAM'), React.createElement(Bar, { value: gpu.memUsed && gpu.memTotal ? gpu.memUsed / gpu.memTotal : undefined }), React.createElement('span', { style: { width: 64, textAlign: 'right', color: T.sub, fontVariantNumeric: 'tabular-nums' } }, `${gb(gpu.memUsed)}/${gb(gpu.memTotal)}G`)),
-            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 10 } }, React.createElement('span', { style: { width: 30, color: T.dim } }, 'KV'), React.createElement(Bar, { value: s?.kv }), React.createElement('span', { style: { width: 64, textAlign: 'right', color: T.sub, fontVariantNumeric: 'tabular-nums' } }, typeof s?.kv === 'number' ? `${Math.round(s.kv * 100)}%` : '—')),
-            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 10 } }, React.createElement('span', { style: { width: 30, color: T.dim } }, 'RAM'), React.createElement(Bar, { value: s?.ramTotal ? s.ramUsed / s.ramTotal : undefined }), React.createElement('span', { style: { width: 64, textAlign: 'right', color: T.sub, fontVariantNumeric: 'tabular-nums' } }, `${gb(s?.ramUsed)}/${gb(s?.ramTotal)}G`)),
+            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 10 } }, React.createElement('span', { style: { width: 30, color: T.dim } }, 'VRAM'), React.createElement(Bar, { value: gpu.memUsed && gpu.memTotal ? gpu.memUsed / gpu.memTotal : undefined }), React.createElement('span', { style: { width: 64, textAlign: 'right', color: T.sub, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, `${gb(gpu.memUsed)}/${gb(gpu.memTotal)}G`)),
+            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 10 } }, React.createElement('span', { style: { width: 30, color: T.dim } }, 'KV'), React.createElement(Bar, { value: s?.kv }), React.createElement('span', { style: { width: 64, textAlign: 'right', color: T.sub, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, typeof s?.kv === 'number' ? `${Math.round(s.kv * 100)}%` : '—')),
+            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 10 } }, React.createElement('span', { style: { width: 30, color: T.dim } }, 'RAM'), React.createElement(Bar, { value: s?.ramTotal ? s.ramUsed / s.ramTotal : undefined }), React.createElement('span', { style: { width: 64, textAlign: 'right', color: T.sub, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, `${gb(s?.ramUsed)}/${gb(s?.ramTotal)}G`)),
           ),
         )
       : React.createElement(
@@ -313,7 +406,7 @@ function Panel({ snap, history, peak }) {
             { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 9, color: T.dim, letterSpacing: '.05em' } },
             React.createElement('span', null, `${cards.length} × GPU`),
             React.createElement(DualRing, { outer: reading ? prefillProgress : 1, inner: replyProgress, size: 22, stroke: 2.2, label: typeof activeProgress === 'number' ? `${Math.round(activeProgress * 100)}` : '—' }),
-            React.createElement('span', { style: { marginLeft: 'auto' } }, `KV ${typeof s?.kv === 'number' ? Math.round(s.kv * 100) + '%' : '—'} · RAM ${gb(s?.ramUsed)}G`),
+            React.createElement('span', { style: { marginLeft: 'auto', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, `KV ${typeof s?.kv === 'number' ? Math.round(s.kv * 100) + '%' : '—'} · RAM ${gb(s?.ramUsed)}G`),
           ),
           cards.map((card) =>
             React.createElement(
@@ -323,7 +416,7 @@ function Panel({ snap, history, peak }) {
               React.createElement(Bar, { value: typeof card.util === 'number' ? card.util / 100 : undefined }),
               React.createElement(
                 'span',
-                { style: { width: 96, textAlign: 'right', color: T.sub, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } },
+                { style: { width: 96, textAlign: 'right', color: T.sub, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } },
                 `${typeof card.util === 'number' ? Math.round(card.util) + '%' : '—'} · ${gb(card.memUsed)}G`,
               ),
             ),
@@ -332,57 +425,44 @@ function Panel({ snap, history, peak }) {
 
     React.createElement('div', { style: divider }),
 
+    // decode and encode on one chart, two curves; right-click a title to switch the pair to GPU
+    // util / power — only series this snapshot actually carries are offered.
     React.createElement(
       'div',
       { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 } },
-      React.createElement(
-        'div',
-        { style: { padding: '6px 8px 5px', borderRadius: T.radius, border: `1px solid ${T.border}`, background: T.bgSoft, minWidth: 0 } },
-        React.createElement('div', { style: { fontSize: 9, color: T.dim, letterSpacing: '.05em' } }, tx('预填 ENCODE', 'ENCODE prefill')),
-        React.createElement('div', { style: { fontSize: 16, fontWeight: 650, color: CYAN, fontVariantNumeric: 'tabular-nums', lineHeight: 1.15 } }, rate(s?.prefill), React.createElement('span', { style: { fontSize: 9, fontWeight: 400, color: T.dim, marginLeft: 3 } }, 'tok/s')),
-        React.createElement(Spark, { data: history.prefill, color: CYAN }),
-      ),
-      React.createElement(
-        'div',
-        { style: { padding: '6px 8px 5px', borderRadius: T.radius, border: `1px solid ${T.border}`, background: T.bgSoft, minWidth: 0 } },
-        React.createElement('div', { style: { fontSize: 9, color: T.dim, letterSpacing: '.05em' } }, tx('生成 DECODE', 'DECODE generate')),
-        React.createElement('div', { style: { fontSize: 16, fontWeight: 650, color: GREEN, fontVariantNumeric: 'tabular-nums', lineHeight: 1.15 } }, rate(s?.decode), React.createElement('span', { style: { fontSize: 9, fontWeight: 400, color: T.dim, marginLeft: 3 } }, 'tok/s')),
-        React.createElement(Spark, { data: history.decode, color: GREEN }),
-      ),
-    ),
-
-    React.createElement('div', { style: divider }),
-
-    React.createElement(
-      'div',
-      { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 } },
-      React.createElement(Mini, {
-        label: tx('磁盘读 DISK', 'DISK read'),
-        value: typeof s?.diskRead === 'number' ? (s.diskRead >= 1024 ? (s.diskRead / 1024).toFixed(1) : s.diskRead.toFixed(1)) : '—',
-        unit: typeof s?.diskRead === 'number' && s.diskRead >= 1024 ? 'GB/s' : 'MB/s',
-        data: history.disk,
-        color: '#a78bfa',
+      React.createElement(ChartCard, {
+        titleA: tx('预填 ENCODE', 'ENCODE'),
+        titleB: tx('生成 DECODE', 'DECODE'),
+        titleTip: tx('右键切换曲线数据 · ', 'right-click to switch the curves · '),
+        colorA: CYAN,
+        colorB: GREEN,
+        valueA: rate(s?.prefill),
+        unitA: 'tok/s',
+        valueB: rate(s?.decode),
+        unitB: 'tok/s',
+        series: [
+          { label: tx('编码/解码', 'encode/decode'), hint: tx('预填 vs 生成 tok/s', 'prefill vs generation tok/s'), a: history.prefill, b: history.decode },
+          typeof gpu.util === 'number' || typeof gpu.power === 'number'
+            ? { label: tx('GPU 负载/功耗', 'GPU load/power'), hint: tx('利用率 % vs 功耗 W', 'utilisation % vs power W'), a: history.gpu, b: history.power }
+            : null,
+        ],
       }),
-      React.createElement(Mini, {
-        label: 'PCIE RX',
-        value: typeof s?.pcieRx === 'number' ? (s.pcieRx >= 1024 ? (s.pcieRx / 1024).toFixed(1) : s.pcieRx.toFixed(1)) : '—',
-        unit: typeof s?.pcieRx === 'number' && s.pcieRx >= 1024 ? 'GB/s' : 'MB/s',
-        data: history.pcie,
-        color: AMBER,
-      }),
-      React.createElement(Mini, {
-        label: tx('内存 RAM', 'RAM in use'),
-        value: gb(s?.ramUsed),
-        unit: `/${gb(s?.ramTotal)}G`,
-        data: history.ram,
-        color: '#60a5fa',
-      }),
-      React.createElement(Mini, {
-        label: 'CPU',
-        value: typeof s?.cpu === 'number' ? String(Math.round(s.cpu)) : '—',
-        unit: '%',
-        data: history.cpu,
-        color: GREEN,
+      React.createElement(ChartCard, {
+        titleA: tx('CPU', 'CPU'),
+        titleB: tx('内存 RAM', 'RAM'),
+        titleTip: tx('右键切换曲线数据 · ', 'right-click to switch the curves · '),
+        colorA: GREEN,
+        colorB: '#60a5fa',
+        valueA: typeof s?.cpu === 'number' ? String(Math.round(s.cpu)) : '—',
+        unitA: '%',
+        valueB: gb(s?.ramUsed),
+        unitB: `/${gb(s?.ramTotal)}G`,
+        series: [
+          { label: tx('CPU/内存', 'CPU/RAM'), hint: tx('CPU % vs 内存 GB', 'CPU % vs RAM GB'), a: history.cpu, b: history.ram },
+          typeof s?.diskRead === 'number' || typeof s?.pcieRx === 'number'
+            ? { label: tx('磁盘/PCIe', 'disk/PCIe'), hint: tx('磁盘读 vs PCIe RX MB/s', 'disk read vs PCIe RX MB/s'), a: history.disk, b: history.pcie }
+            : null,
+        ],
       }),
     ),
 
@@ -395,9 +475,54 @@ function Panel({ snap, history, peak }) {
       kv(tx('队列', 'queue'), `${s?.running ?? '—'} + ${s?.waiting ?? '—'}`),
       kv('MTP', typeof s?.mtp === 'number' ? `${Math.round(s.mtp * 100)}%` : '—'),
       kv(tx('专家命中', 'expert hit'), typeof s?.hitRate === 'number' ? `${Math.round(s.hitRate * 100)}%` : '—'),
-      kv(tx('专家驻留', 'experts in VRAM'), residentText),
-      kv(tx('功耗/温度', 'power/temp'), `${gpu.power ? `${Math.round(gpu.power)} W` : '—'}${gpu.temp ? ` · ${Math.round(gpu.temp)}°` : ''}`),
+      kv(tx('专家驻留', 'experts in VRAM'), residentText, residentTip),
+      kv(
+        tx('功耗/温度', 'power/temp'),
+        `${gpu.power ? `${Math.round(gpu.power)} W` : '—'}${gpu.temp ? ` · ${Math.round(gpu.temp)}°` : ''}`,
+        s?.powerLimit ? tx(`上限 ${Math.round(s.powerLimit)} W`, `limit ${Math.round(s.powerLimit)} W`) : '',
+      ),
     ),
+
+    hub && (hub.projects || hub.queue)
+      ? React.createElement(
+          React.Fragment,
+          null,
+          React.createElement('div', { style: divider }),
+          React.createElement(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 } },
+            React.createElement('span', { style: { fontSize: 9, color: T.dim, letterSpacing: '.05em' } }, tx('会话队列', 'session queue')),
+            React.createElement('span', { style: { marginLeft: 'auto', fontSize: 9, color: T.dim } }, `${hub.counts?.running ?? 0} run · ${hub.counts?.waiting ?? 0} wait`),
+          ),
+          (hub.projects || [])
+            .filter((project) => ['queued', 'needs-decision', 'error', 'running'].includes(project.status))
+            .slice(0, 4)
+            .map((project) =>
+              React.createElement(
+                'div',
+                { key: project.id, style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 10, padding: '1px 0', minWidth: 0 } },
+                React.createElement('i', {
+                  style: {
+                    width: 5,
+                    height: 5,
+                    borderRadius: 3,
+                    flex: '0 0 auto',
+                    background:
+                      project.status === 'running' ? GREEN
+                        : project.status === 'queued' ? AMBER
+                          : project.status === 'needs-decision' ? AMBER
+                            : RED,
+                  },
+                }),
+                React.createElement('span', { style: { color: T.sub, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, project.title),
+                React.createElement('span', { style: { marginLeft: 'auto', color: T.dim, whiteSpace: 'nowrap' } }, project.status === 'running' ? tx('运行', 'run') : project.status === 'queued' ? tx('排队', 'queue') : project.status === 'needs-decision' ? tx('待决策', 'decide') : tx('出错', 'error')),
+              ),
+            ),
+          !(hub.projects || []).some((project) => ['queued', 'needs-decision', 'error', 'running'].includes(project.status))
+            ? React.createElement('div', { style: { fontSize: 9, color: T.dim } }, tx('没有活跃会话', 'no active session'))
+            : null,
+        )
+      : null,
 
     React.createElement(
       'div',
@@ -409,20 +534,83 @@ function Panel({ snap, history, peak }) {
   );
 }
 
-function StrataWidget({ wide }) {
+/** Read the project hub's public state; absent hub simply hides the section. */
+function useHub(interval) {
+  const [hub, setHub] = React.useState(null);
+  React.useEffect(() => {
+    let alive = true;
+    let timer = null;
+    const tick = async () => {
+      if (typeof document !== 'undefined' && document.hidden) {
+        timer = setTimeout(tick, interval);
+        return;
+      }
+      try {
+        const response = await fetch('/dsh-project-hub/state', { cache: 'no-store' });
+        if (response.ok && alive) setHub(await response.json());
+      } catch {
+        /* hub not installed */
+      }
+      if (alive) timer = setTimeout(tick, interval);
+    };
+    tick();
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [interval]);
+  return hub;
+}
+
+function StrataWidget() {
   const [open, setOpen] = React.useState(false);
+  const rootRef = React.useRef(null);
   const { snap, history, peak } = useSnapshot(open ? 1200 : 2500);
+  const hub = useHub(open ? 4000 : 12000);
   const s = snap && snap.ok ? snap : null;
   const util = s && typeof s.gpu?.util === 'number' ? s.gpu.util / 100 : undefined;
   const cards = s && s.gpu && Array.isArray(s.gpu.cards) ? s.gpu.cards.length : 0;
   const dot = !s ? RED : s.state === 'generating' ? GREEN : s.state === 'reading' ? CYAN : AMBER;
-  const expanded = open && wide !== false;
+  // The panel always opens on click — even in a collapsed (narrow) sidebar. It is anchored to the
+  // pill's width and grows past it when there is room, so a narrow column collapses the long values
+  // inside (ellipsis + tooltip), never the whole dashboard.
+  const expanded = open;
+
+  React.useEffect(() => {
+    if (!open) return undefined;
+    const onPointerDown = (event) => {
+      if (rootRef.current?.contains(event.target)) return;
+      setOpen(false);
+    };
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
 
   return React.createElement(
     'div',
-    { 'data-sd-root': '1', style: { position: 'relative', display: 'flex', flexDirection: 'column', gap: 6, width: '100%', minWidth: 0 } },
+    { 'data-sd-root': '1', ref: rootRef, style: { position: 'relative', display: 'flex', flexDirection: 'column', gap: 6, width: '100%', minWidth: 0 } },
     expanded
-      ? React.createElement('div', { style: { position: 'absolute', left: -2, right: -2, bottom: 'calc(100% + 6px)', zIndex: 30, maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden' } }, React.createElement(Panel, { snap, history, peak }))
+      ? React.createElement(
+          'div',
+          {
+            style: {
+              position: 'absolute', left: -2, right: -2, bottom: 'calc(100% + 6px)', zIndex: 30,
+              // Width follows the sidebar column (the shell's own responsive width); inside it the
+              // long values ellipsise instead of the panel being cut off. The clamp only guards
+              // against a pathological viewport, the normal case is the column width itself.
+              maxWidth: 'min(420px, calc(100vw - 16px))',
+              maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden', boxSizing: 'border-box',
+            },
+          },
+          React.createElement(Panel, { snap, history, peak, hub }),
+        )
       : null,
     React.createElement(
       'button',
@@ -461,10 +649,10 @@ function StrataWidget({ wide }) {
       ),
       React.createElement(
         'span',
-        { style: { marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 4 } },
+        { style: { marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 4, flex: '0 0 auto' } },
         cards > 1 ? React.createElement('span', { style: { fontSize: 8, color: T.dim, border: `1px solid ${T.border}`, borderRadius: 4, padding: '0 3px' } }, `×${cards}`) : null,
         React.createElement('i', { style: { width: 5, height: 5, borderRadius: 3, background: dot } }),
-        React.createElement('span', { style: { fontSize: 9, color: T.dim, fontVariantNumeric: 'tabular-nums' } }, typeof s?.gpu?.util === 'number' ? `${Math.round(s.gpu.util)}%` : ''),
+        React.createElement('span', { style: { fontSize: 9, color: T.dim, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } }, typeof s?.gpu?.util === 'number' ? `${Math.round(s.gpu.util)}%` : ''),
       ),
     ),
   );
