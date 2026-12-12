@@ -504,7 +504,7 @@ function EnginePorts({ snap }) {
   );
 }
 
-function Panel({ snap, history, peak, hub, narrow }) {
+function Panel({ snap, history, peak, hub }) {
   const s = snap && snap.ok ? snap : null;
   const gpu = (s && s.gpu) || {};
   const cards = Array.isArray(gpu.cards) ? gpu.cards : [];
@@ -610,12 +610,12 @@ function Panel({ snap, history, peak, hub, narrow }) {
 
     React.createElement('div', { style: divider }),
 
-    // decode and encode on one chart, two curves; right-click a title to switch the pair to GPU
-    // util / power — only series this snapshot actually carries are offered. Narrow sidebars stack
-    // the two cards so each curve gets the full card width (titles ellipsise, data stays big).
+    // Three charts stacked vertically (user's layout, 2026-12-12): encode/decode tok/s, CPU/RAM,
+    // and a dedicated disk-read vs PCIe-RX MB/s chart. Right-click a title to switch which data
+    // series the curves draw — only series this snapshot actually carries are offered.
     React.createElement(
       'div',
-      { style: { display: 'grid', gridTemplateColumns: narrow ? '1fr' : '1fr 1fr', gap: 8 } },
+      { style: { display: 'grid', gridTemplateColumns: '1fr', gap: 8 } },
       React.createElement(ChartCard, {
         titleA: tx('预填 ENCODE', 'ENCODE'),
         titleB: tx('生成 DECODE', 'DECODE'),
@@ -645,9 +645,20 @@ function Panel({ snap, history, peak, hub, narrow }) {
         unitB: `/${gb(s?.ramTotal)}G`,
         series: [
           { label: tx('CPU/内存', 'CPU/RAM'), hint: tx('CPU % vs 内存 GB', 'CPU % vs RAM GB'), a: history.cpu, b: history.ram },
-          typeof s?.diskRead === 'number' || typeof s?.pcieRx === 'number'
-            ? { label: tx('磁盘/PCIe', 'disk/PCIe'), hint: tx('磁盘读 vs PCIe RX MB/s', 'disk read vs PCIe RX MB/s'), a: history.disk, b: history.pcie }
-            : null,
+        ],
+      }),
+      React.createElement(ChartCard, {
+        titleA: tx('硬盘读取 DISK', 'DISK read'),
+        titleB: tx('PCIe 读取 RX', 'PCIe RX'),
+        titleTip: tx('硬盘读 vs PCIe RX · ', 'disk read vs PCIe RX · '),
+        colorA: AMBER,
+        colorB: CYAN,
+        valueA: rate(s?.diskRead),
+        unitA: 'MB/s',
+        valueB: rate(s?.pcieRx),
+        unitB: 'MB/s',
+        series: [
+          { label: tx('硬盘/PCIe', 'disk/PCIe'), hint: tx('硬盘读 vs PCIe RX MB/s', 'disk read vs PCIe RX MB/s'), a: history.disk, b: history.pcie },
         ],
       }),
     ),
@@ -754,12 +765,11 @@ function StrataWidget() {
   const dot = !s ? RED : s.state === 'generating' ? GREEN : s.state === 'reading' ? CYAN : AMBER;
   // The panel always opens on click — even in a collapsed (narrow) sidebar. It stays INSIDE the
   // sidebar column (absolute, left/right -2) at every width — the user's rule: adapt to the sidebar,
-  // never spill over the workspace. Narrowness is answered inside the panel instead: long titles
-  // ellipsise and the two charts stack to full card width, so the DATA (values, rings, curves) keeps
-  // its full size while only the labels collapse (S2 revised 2026-12-12).
+  // never spill over the workspace. The three charts stack vertically at every width (user's layout,
+  // 2026-12-12), so each curve gets the full card width; narrow sidebars only collapse the long
+  // titles (ellipsis) while values, rings and curves keep full size (S2/S3, revised 2026-12-12).
   const pillCompact = Boolean(size && size.width < 240);
   const expanded = open;
-  const narrow = Boolean(size && size.width < 340);
 
   React.useEffect(() => {
     if (!open) return undefined;
@@ -791,7 +801,7 @@ function StrataWidget() {
               maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden', boxSizing: 'border-box',
             },
           },
-          React.createElement(Panel, { snap, history, peak, hub, narrow }),
+          React.createElement(Panel, { snap, history, peak, hub }),
         )
       : null,
     React.createElement(
