@@ -483,7 +483,7 @@ function EnginePorts({ snap }) {
   );
 }
 
-function Panel({ snap, history, peak, hub }) {
+function Panel({ snap, history, peak, hub, narrow }) {
   const s = snap && snap.ok ? snap : null;
   const gpu = (s && s.gpu) || {};
   const cards = Array.isArray(gpu.cards) ? gpu.cards : [];
@@ -590,10 +590,11 @@ function Panel({ snap, history, peak, hub }) {
     React.createElement('div', { style: divider }),
 
     // decode and encode on one chart, two curves; right-click a title to switch the pair to GPU
-    // util / power — only series this snapshot actually carries are offered.
+    // util / power — only series this snapshot actually carries are offered. Narrow sidebars stack
+    // the two cards so each curve gets the full card width (titles ellipsise, data stays big).
     React.createElement(
       'div',
-      { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 } },
+      { style: { display: 'grid', gridTemplateColumns: narrow ? '1fr' : '1fr 1fr', gap: 8 } },
       React.createElement(ChartCard, {
         titleA: tx('预填 ENCODE', 'ENCODE'),
         titleB: tx('生成 DECODE', 'DECODE'),
@@ -730,33 +731,14 @@ function StrataWidget() {
   const util = s && typeof s.gpu?.util === 'number' ? s.gpu.util / 100 : undefined;
   const cards = s && s.gpu && Array.isArray(s.gpu.cards) ? s.gpu.cards.length : 0;
   const dot = !s ? RED : s.state === 'generating' ? GREEN : s.state === 'reading' ? CYAN : AMBER;
-  // The panel always opens on click — even in a collapsed (narrow) sidebar. In a normal sidebar it
-  // anchors to the pill's width and grows past it when there is room; in a NARROW one (pill < ~332px)
-  // there is no room at all, so it switches to position:fixed and expands over the workspace instead,
-  // sized clamp(340, pill+8, 480, viewport-24). Before the first measurement — or when ResizeObserver
-  // is unavailable — it degrades to the old absolute behaviour (S2).
+  // The panel always opens on click — even in a collapsed (narrow) sidebar. It stays INSIDE the
+  // sidebar column (absolute, left/right -2) at every width — the user's rule: adapt to the sidebar,
+  // never spill over the workspace. Narrowness is answered inside the panel instead: long titles
+  // ellipsise and the two charts stack to full card width, so the DATA (values, rings, curves) keeps
+  // its full size while only the labels collapse (S2 revised 2026-12-12).
   const pillCompact = Boolean(size && size.width < 240);
   const expanded = open;
-  const narrow = Boolean(size && size.width + 8 < 340);
-  const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1024;
-  // clamp(340, pill+8, 480, viewport-24): in the narrow path pill+8 < 340 so the floor wins —
-  // the fixed panel is 340px (or the viewport floor on pathological windows).
-  const panelW = Math.min(480, Math.max(340, size ? size.width + 8 : 420), Math.max(240, viewportW - 24));
-  const rect = open && rootRef.current ? rootRef.current.getBoundingClientRect() : null;
-  const panelStyle =
-    narrow && rect
-      ? {
-          position: 'fixed',
-          left: Math.max(8, Math.min(rect.left, viewportW - 24 - panelW)),
-          bottom: Math.max(8, (typeof window !== 'undefined' ? window.innerHeight : 768) - rect.top + 6),
-          width: panelW,
-          maxWidth: 'none',
-          zIndex: 40,
-        }
-      : {
-          position: 'absolute', left: -2, right: -2, bottom: 'calc(100% + 6px)', zIndex: 30,
-          maxWidth: `min(480px, calc(100vw - 16px))`,
-        };
+  const narrow = Boolean(size && size.width < 340);
 
   React.useEffect(() => {
     if (!open) return undefined;
@@ -783,11 +765,12 @@ function StrataWidget() {
           'div',
           {
             style: {
-              ...panelStyle,
+              position: 'absolute', left: -2, right: -2, bottom: 'calc(100% + 6px)', zIndex: 30,
+              maxWidth: 'min(480px, calc(100vw - 16px))',
               maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden', boxSizing: 'border-box',
             },
           },
-          React.createElement(Panel, { snap, history, peak, hub }),
+          React.createElement(Panel, { snap, history, peak, hub, narrow }),
         )
       : null,
     React.createElement(
