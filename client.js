@@ -339,11 +339,126 @@ function kv(key, value, tip) {
   );
 }
 
+/**
+ * Footer with engine-port switching (0.5.5): the live endpoint, a rescan button, and the ports the
+ * host discovered — one click switches the dashboard to a discovered engine. When every configured
+ * endpoint is dead but the scan found engines, an amber hint offers the first one directly. The
+ * discovered list rides along with the regular /state poll (body.scanned), so this adds no traffic.
+ */
+function EnginePorts({ snap }) {
+  const s = snap && snap.ok ? snap : null;
+  const [open, setOpen] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const scanned = Array.isArray(snap?.scanned) ? snap.scanned : [];
+  const activeUrl = s && s.url ? s.url : null;
+  const age = snap?.at ? Math.max(0, Math.round((Date.now() - new Date(snap.at).getTime()) / 1000)) : null;
+
+  const post = async (path, body) => {
+    setBusy(true);
+    try {
+      await fetch(`/dsh-strata-dashboard/${path}`, {
+        method: 'POST',
+        headers: body ? { 'content-type': 'application/json' } : undefined,
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    } catch {
+      /* host unreachable — the next poll will tell */
+    }
+    setBusy(false);
+  };
+  const switchTo = (port) => {
+    setOpen(false);
+    void post('config', { endpoints: [{ id: port.kind || 'strata', label: port.label || port.kind, url: port.url }] }).then(() => post('probe'));
+  };
+
+  const iconBtn = {
+    width: 16, height: 16, display: 'flex', alignItems: 'center', justifyContent: 'center',
+    borderRadius: 4, border: 'none', background: 'transparent', color: T.dim,
+    cursor: 'pointer', font: 'inherit', fontSize: 10, padding: 0, lineHeight: 1,
+  };
+
+  return React.createElement(
+    'div',
+    { style: { marginTop: 8, paddingTop: 6, borderTop: `1px solid ${T.border}`, minWidth: 0 } },
+    React.createElement(
+      'div',
+      { style: { display: 'flex', alignItems: 'center', gap: 5, fontSize: 9, color: T.dim, minWidth: 0 } },
+      React.createElement('i', { style: { width: 5, height: 5, borderRadius: 3, background: s ? GREEN : RED, flex: '0 0 auto' } }),
+      React.createElement(
+        'span',
+        { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 } },
+        s ? `${s.label} · ${String(s.url || '').replace(/^https?:\/\//, '')}` : tx('没有引擎应答 /metrics', 'no engine answering /metrics'),
+      ),
+      snap?.autoSwitched ? React.createElement('span', { style: { color: GREEN, whiteSpace: 'nowrap', flex: '0 0 auto' } }, tx('已自动切换', 'auto-switched')) : null,
+      React.createElement(
+        'span',
+        { style: { marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 3, flex: '0 0 auto' } },
+        age !== null ? React.createElement('span', { style: { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } }, `${age}s`) : null,
+        React.createElement(
+          'button',
+          {
+            type: 'button', title: tx('重新扫描引擎端口', 'rescan engine ports'), disabled: busy || Boolean(snap?.scanRunning),
+            onClick: () => void post('scan'), style: { ...iconBtn, opacity: busy || snap?.scanRunning ? 0.4 : 1 },
+          },
+          snap?.scanRunning ? '…' : '⟳',
+        ),
+        scanned.length
+          ? React.createElement(
+              'button',
+              { type: 'button', title: tx('切换引擎端口', 'switch engine port'), onClick: () => setOpen((v) => !v), style: iconBtn },
+              open ? '▾' : '▴',
+            )
+          : null,
+      ),
+    ),
+    !s && scanned.length
+      ? React.createElement(
+          'button',
+          {
+            type: 'button', onClick: () => switchTo(scanned[0]), disabled: busy,
+            title: scanned[0].url,
+            style: {
+              marginTop: 4, width: '100%', display: 'flex', alignItems: 'center', gap: 5, padding: '3px 6px',
+              borderRadius: 6, border: `1px solid ${AMBER}`, background: 'transparent', color: AMBER,
+              fontSize: 9, cursor: 'pointer', font: 'inherit', textAlign: 'left', minWidth: 0,
+            },
+          },
+          React.createElement('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+            `⚡ ${tx('发现引擎', 'engine found')} :${scanned[0].port} ${scanned[0].label || ''} — ${tx('点击切换', 'click to switch')}`),
+        )
+      : null,
+    open && scanned.length
+      ? React.createElement(
+          'div',
+          { style: { marginTop: 4, display: 'flex', flexDirection: 'column', gap: 2 } },
+          scanned.map((port) => {
+            const active = port.url === activeUrl;
+            return React.createElement(
+              'button',
+              {
+                key: port.url, type: 'button', disabled: busy, title: port.url,
+                onClick: () => (active ? undefined : switchTo(port)),
+                style: {
+                  display: 'flex', alignItems: 'center', gap: 6, padding: '3px 6px', borderRadius: 6,
+                  border: `1px solid ${active ? T.borderStrong : T.border}`, background: active ? T.hover : 'transparent',
+                  color: active ? T.text : T.sub, fontSize: 10, cursor: active ? 'default' : 'pointer',
+                  font: 'inherit', textAlign: 'left', minWidth: 0, opacity: busy ? 0.5 : 1,
+                },
+              },
+              React.createElement('span', { style: { fontVariantNumeric: 'tabular-nums', flex: '0 0 auto' } }, `:${port.port}`),
+              React.createElement('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 } }, port.label || port.kind),
+              React.createElement('span', { style: { marginLeft: 'auto', color: active ? GREEN : T.dim, flex: '0 0 auto' } }, active ? '✓' : tx('切换', 'use')),
+            );
+          }),
+        )
+      : null,
+  );
+}
+
 function Panel({ snap, history, peak, hub }) {
   const s = snap && snap.ok ? snap : null;
   const gpu = (s && s.gpu) || {};
   const cards = Array.isArray(gpu.cards) ? gpu.cards : [];
-  const age = snap?.at ? Math.max(0, Math.round((Date.now() - new Date(snap.at).getTime()) / 1000)) : null;
   // how many routed experts are resident in VRAM, out of the model's total — shown as a percentage
   // only; the raw counts stay in the tooltip so the number is still reachable when it matters
   const slots = typeof s?.expertSlots === 'number' ? s.expertSlots : undefined;
@@ -545,13 +660,7 @@ function Panel({ snap, history, peak, hub }) {
         )
       : null,
 
-    React.createElement(
-      'div',
-      { style: { marginTop: 8, paddingTop: 6, borderTop: `1px solid ${T.border}`, display: 'flex', alignItems: 'center', gap: 6, fontSize: 9, color: T.dim, minWidth: 0 } },
-      React.createElement('i', { style: { width: 5, height: 5, borderRadius: 3, background: s ? GREEN : RED, flex: '0 0 auto' } }),
-      React.createElement('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, s ? `${s.label} · ${String(s.url || '').replace(/^https?:\/\//, '')}` : tx('没有引擎应答 /metrics', 'no engine answering /metrics')),
-      age !== null ? React.createElement('span', { style: { marginLeft: 'auto', whiteSpace: 'nowrap' } }, `${age}s`) : null,
-    ),
+    React.createElement(EnginePorts, { snap }),
   );
 }
 

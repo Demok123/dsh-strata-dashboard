@@ -24,6 +24,121 @@ export const DEFAULT_ENDPOINTS = [
 
 const SHARE_MS = 900; // one scrape per window, however many pages ask
 
+/* ------------------------------------------------------- engine port scan */
+
+/** Candidate ports: strata/control engines, vLLM, SGLang defaults and their usual neighbours. */
+const SCAN_RANGES = [
+  [8080, 8089],
+  [8000, 8004],
+  [30000, 30004],
+];
+export const SCAN_PORTS = SCAN_RANGES.flatMap(([from, to]) => {
+  const out = [];
+  for (let port = from; port <= to; port += 1) out.push(port);
+  return out;
+});
+
+const SCAN_TTL_MS = 60_000;
+const SCAN_CONCURRENCY = 6;
+const SCAN_PERIOD_MS = 4 * 60_000;
+const AUTO_SWITCH_COOLDOWN_MS = 10 * 60_000;
+const ENGINE_METRIC = /^(strata|vllm|sglang):/;
+const KIND_LABEL = { strata: 'Strata engine', vllm: 'vLLM', sglang: 'SGLang' };
+
+/**
+ * Pure classifier: engine JSON (with `engine`/`hardware`) -> strata; Prometheus text carrying
+ * `strata:`/`vllm:`/`sglang:` metric names -> that kind; anything else -> not an engine.
+ */
+export function classifyMetrics(text) {
+  const body = String(text || '');
+  if (body.startsWith('{')) {
+    try {
+      const json = JSON.parse(body);
+      if (json && (json.engine || json.hardware)) {
+        return { ok: true, kind: 'strata', label: json.engine?.model || KIND_LABEL.strata };
+      }
+    } catch {
+      /* fall through: a JSON body without engine facts is not a metrics source */
+    }
+  }
+  for (const raw of body.split('\n')) {
+    const line = raw.trim();
+    if (!line || line.charCodeAt(0) === 35) continue;
+    const m = /^([a-zA-Z_:][a-zA-Z0-9_:]*)/.exec(line);
+    if (m && ENGINE_METRIC.test(m[1])) {
+      const kind = m[1].split(':')[0];
+      return { ok: true, kind, label: KIND_LABEL[kind] || kind };
+    }
+  }
+  return { ok: false };
+}
+
+/** One candidate port: JSON metrics first, plain /metrics second; never throws. */
+export async function probePort(port, timeoutMs = 500) {
+  const url = `http://127.0.0.1:${port}`;
+  const started = Date.now();
+  for (const path of ['/metrics?json=1', '/metrics']) {
+    try {
+      const response = await fetch(`${url}${path}`, {
+        signal: AbortSignal.timeout(timeoutMs),
+        headers: { accept: path.includes('json') ? 'application/json' : 'text/plain' },
+      });
+      if (response.ok) {
+        const cls = classifyMetrics(await response.text());
+        if (cls.ok) return { port, url, ok: true, kind: cls.kind, label: cls.label, ms: Date.now() - started };
+      }
+    } catch {
+      /* dead port or wrong content — try the other path */
+    }
+  }
+  return { port, url, ok: false, ms: Date.now() - started };
+}
+
+let scanCache = { at: 0, running: false, ports: [] };
+let scanTimer = null;
+let lastAutoSwitchAt = 0;
+
+async function runScan() {
+  if (scanCache.running) return scanCache;
+  scanCache = { ...scanCache, running: true };
+  try {
+    const results = [];
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < SCAN_PORTS.length) {
+        const port = SCAN_PORTS[(cursor += 1) - 1];
+        results.push(await probePort(port));
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(SCAN_CONCURRENCY, SCAN_PORTS.length) }, worker));
+    scanCache = {
+      at: Date.now(),
+      running: false,
+      ports: results.filter((entry) => entry.ok).sort((a, b) => a.port - b.port),
+    };
+  } catch {
+    scanCache = { ...scanCache, running: false };
+  }
+  return scanCache;
+}
+
+export async function scanAll({ force = false } = {}) {
+  if (!force && !scanCache.running && Date.now() - scanCache.at < SCAN_TTL_MS) return scanCache;
+  return runScan();
+}
+
+function stopAutoScan() {
+  if (scanTimer) clearInterval(scanTimer);
+  scanTimer = null;
+}
+
+function startAutoScan() {
+  stopAutoScan();
+  void scanAll({ force: true });
+  scanTimer = setInterval(() => void scanAll(), SCAN_PERIOD_MS);
+  scanTimer.unref?.();
+}
+
 function configPath() {
   const home = process.env.DSH_HOME || join(homedir(), '.dsh');
   return join(home, 'dsh-strata-dashboard', 'config.json');
@@ -118,6 +233,21 @@ export async function snapshot() {
   inFlight = (async () => {
     const config = await readConfig();
     const body = await readAllWithState(config.endpoints, down);
+    const scan = await scanAll();
+    body.scanned = scan.ports;
+    body.scanAt = scan.at;
+    body.scanRunning = scan.running;
+    // Conservative auto-switch: every configured endpoint is dead, the scan found exactly one
+    // live engine, and we have not auto-switched recently. The footer shows `autoSwitched` so the
+    // change is never silent.
+    if (!body.endpoints.some((entry) => entry.ok) && scan.ports.length === 1 && Date.now() - lastAutoSwitchAt > AUTO_SWITCH_COOLDOWN_MS) {
+      const found = scan.ports[0];
+      if (!config.endpoints.some((entry) => entry.url === found.url)) {
+        await writeConfig({ endpoints: [{ id: found.kind || 'strata', label: found.label || found.kind, url: found.url }] });
+        lastAutoSwitchAt = Date.now();
+        body.autoSwitched = found.url;
+      }
+    }
     lastBody = body;
     lastAt = Date.now();
     return body;
@@ -162,10 +292,17 @@ async function handleRequest(request, response) {
     return json(response, 200, await snapshot());
   }
 
+  if (pathname === '/scan' && method === 'POST') {
+    const scan = await scanAll({ force: true });
+    return json(response, 200, { ok: true, at: scan.at, running: scan.running, scanned: scan.ports });
+  }
+
   return json(response, 404, { error: 'not found' });
 }
 
 export function apply(ctx) {
+  startAutoScan();
+  if (typeof ctx.effect === 'function') ctx.effect(stopAutoScan, 'dsh-strata-dashboard: port scan');
   ctx.inject(['webServer'], (scope) => {
     scope.effect(
       () =>
