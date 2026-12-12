@@ -139,10 +139,58 @@ function Bar({ value, color, height = 6 }) {
   );
 }
 
+/* ------------------------------------------------------------ layout sizing (S1–S3) */
+
+/**
+ * True pixel width of an element via ResizeObserver — the measurement every adaptive decision here
+ * rides on (pure JS on purpose: container queries are absent from older embedded WebViews). Before
+ * the first callback it returns `fallback`, so a failed observer degrades to the old behaviour.
+ */
+function usePixelWidth(fallback = 100) {
+  const ref = React.useRef(null);
+  const [width, setWidth] = React.useState(fallback);
+  React.useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver((entries) => {
+      const next = Math.round(entries[0]?.contentRect?.width ?? el.getBoundingClientRect().width);
+      if (next > 0) setWidth((old) => (old === next ? old : next));
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, width];
+}
+
+/**
+ * Layout tier from the widget's own width: compact < 300 (narrow sidebar), standard 300–420,
+ * roomy > 420. `null` until measured — callers treat null as standard.
+ */
+function useLayoutSize(ref) {
+  const [size, setSize] = React.useState(null);
+  React.useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver((entries) => {
+      const width = Math.round(entries[0]?.contentRect?.width ?? el.getBoundingClientRect().width);
+      const tier = width < 300 ? 'compact' : width <= 420 ? 'standard' : 'roomy';
+      setSize((old) => (old && old.width === width && old.tier === tier ? old : { width, tier }));
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref]);
+  return size;
+}
+
+/**
+ * Single-curve sparkline. The viewBox tracks the element's measured pixel width (1:1), so the curve
+ * never stretches when the sidebar resizes — the old fixed `0 0 100` box + preserveAspectRatio:none
+ * distorted every polyline horizontally at any width other than 100px.
+ */
 function Spark({ data, color }) {
+  const [ref, w] = usePixelWidth(100);
   const rows = Array.isArray(data) && data.length > 1 ? data : [0, 0];
   const top = Math.max(1, ...rows);
-  const w = 100;
   const h = 18;
   const step = w / (rows.length - 1);
   const points = rows
@@ -150,19 +198,20 @@ function Spark({ data, color }) {
     .join(' ');
   return React.createElement(
     'svg',
-    { viewBox: `0 0 ${w} ${h}`, preserveAspectRatio: 'none', style: { display: 'block', width: '100%', height: 18, marginTop: 5 } },
+    { ref, viewBox: `0 0 ${w} ${h}`, preserveAspectRatio: 'none', style: { display: 'block', width: '100%', height: 18, marginTop: 5 } },
     React.createElement('polyline', { points, fill: 'none', stroke: color, strokeWidth: 1.4, strokeLinejoin: 'round', vectorEffect: 'non-scaling-stroke' }),
   );
 }
 
 /** Two curves on one chart, each scaled to its own maximum so both stay readable. Each curve gets a
- * soft translucent fill under it so overlapping lines stay distinguishable. */
+ * soft translucent fill under it so overlapping lines stay distinguishable. ViewBox is 1:1 with the
+ * measured pixel width (see Spark). */
 function DualSpark({ a, b, colorA, colorB }) {
+  const [ref, w] = usePixelWidth(100);
   const rowsA = Array.isArray(a) && a.length > 1 ? a : [0, 0];
   const rowsB = Array.isArray(b) && b.length > 1 ? b : [0, 0];
   const topA = Math.max(1, ...rowsA);
   const topB = Math.max(1, ...rowsB);
-  const w = 100;
   const h = 22;
   const line = (rows, top) => {
     const step = w / (rows.length - 1);
@@ -177,7 +226,7 @@ function DualSpark({ a, b, colorA, colorB }) {
   };
   return React.createElement(
     'svg',
-    { viewBox: `0 0 ${w} ${h}`, preserveAspectRatio: 'none', style: { display: 'block', width: '100%', height: 22, marginTop: 5 } },
+    { ref, viewBox: `0 0 ${w} ${h}`, preserveAspectRatio: 'none', style: { display: 'block', width: '100%', height: 22, marginTop: 5 } },
     React.createElement('polygon', { points: area(rowsA, topA), fill: colorA, opacity: 0.14 }),
     React.createElement('polygon', { points: area(rowsB, topB), fill: colorB, opacity: 0.14 }),
     React.createElement('polyline', { points: line(rowsA, topA), fill: 'none', stroke: colorA, strokeWidth: 1.4, strokeLinejoin: 'round', vectorEffect: 'non-scaling-stroke' }),
@@ -697,14 +746,38 @@ function StrataWidget() {
   const rootRef = React.useRef(null);
   const { snap, history, peak } = useSnapshot(open ? 1200 : 2500);
   const hub = useHub(open ? 4000 : 12000);
+  const size = useLayoutSize(rootRef);
   const s = snap && snap.ok ? snap : null;
   const util = s && typeof s.gpu?.util === 'number' ? s.gpu.util / 100 : undefined;
   const cards = s && s.gpu && Array.isArray(s.gpu.cards) ? s.gpu.cards.length : 0;
   const dot = !s ? RED : s.state === 'generating' ? GREEN : s.state === 'reading' ? CYAN : AMBER;
-  // The panel always opens on click — even in a collapsed (narrow) sidebar. It is anchored to the
-  // pill's width and grows past it when there is room, so a narrow column collapses the long values
-  // inside (ellipsis + tooltip), never the whole dashboard.
+  // The panel always opens on click — even in a collapsed (narrow) sidebar. In a normal sidebar it
+  // anchors to the pill's width and grows past it when there is room; in a NARROW one (pill < ~332px)
+  // there is no room at all, so it switches to position:fixed and expands over the workspace instead,
+  // sized clamp(340, pill+8, 480, viewport-24). Before the first measurement — or when ResizeObserver
+  // is unavailable — it degrades to the old absolute behaviour (S2).
+  const pillCompact = Boolean(size && size.width < 240);
   const expanded = open;
+  const narrow = Boolean(size && size.width + 8 < 340);
+  const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1024;
+  // clamp(340, pill+8, 480, viewport-24): in the narrow path pill+8 < 340 so the floor wins —
+  // the fixed panel is 340px (or the viewport floor on pathological windows).
+  const panelW = Math.min(480, Math.max(340, size ? size.width + 8 : 420), Math.max(240, viewportW - 24));
+  const rect = open && rootRef.current ? rootRef.current.getBoundingClientRect() : null;
+  const panelStyle =
+    narrow && rect
+      ? {
+          position: 'fixed',
+          left: Math.max(8, Math.min(rect.left, viewportW - 24 - panelW)),
+          bottom: Math.max(8, (typeof window !== 'undefined' ? window.innerHeight : 768) - rect.top + 6),
+          width: panelW,
+          maxWidth: 'none',
+          zIndex: 40,
+        }
+      : {
+          position: 'absolute', left: -2, right: -2, bottom: 'calc(100% + 6px)', zIndex: 30,
+          maxWidth: `min(480px, calc(100vw - 16px))`,
+        };
 
   React.useEffect(() => {
     if (!open) return undefined;
@@ -731,11 +804,7 @@ function StrataWidget() {
           'div',
           {
             style: {
-              position: 'absolute', left: -2, right: -2, bottom: 'calc(100% + 6px)', zIndex: 30,
-              // Width follows the sidebar column (the shell's own responsive width); inside it the
-              // long values ellipsise instead of the panel being cut off. The clamp only guards
-              // against a pathological viewport, the normal case is the column width itself.
-              maxWidth: 'min(420px, calc(100vw - 16px))',
+              ...panelStyle,
               maxHeight: '70vh', overflowY: 'auto', overflowX: 'hidden', boxSizing: 'border-box',
             },
           },
@@ -769,13 +838,17 @@ function StrataWidget() {
           React.createElement('span', { style: { fontSize: 12, fontWeight: 650, color: T.text, fontVariantNumeric: 'tabular-nums' } }, rate(s?.decode)),
           React.createElement('span', { style: { fontSize: 8, color: T.dim } }, 'tok/s'),
         ),
-        React.createElement(
-          'span',
-          { style: { display: 'flex', alignItems: 'baseline', gap: 3 } },
-          React.createElement('span', { style: { fontSize: 9, color: CYAN } }, '↑'),
-          React.createElement('span', { style: { fontSize: 10, fontWeight: 600, color: CYAN, fontVariantNumeric: 'tabular-nums' } }, rate(s?.prefill)),
-          React.createElement('span', { style: { fontSize: 8, color: T.dim } }, 'tok/s'),
-        ),
+        // Narrow sidebar (< 240px pill): the encode row is the first thing to go — decode alone
+        // still answers "is it working", and the panel carries the full picture (S4).
+        pillCompact
+          ? null
+          : React.createElement(
+              'span',
+              { style: { display: 'flex', alignItems: 'baseline', gap: 3 } },
+              React.createElement('span', { style: { fontSize: 9, color: CYAN } }, '↑'),
+              React.createElement('span', { style: { fontSize: 10, fontWeight: 600, color: CYAN, fontVariantNumeric: 'tabular-nums' } }, rate(s?.prefill)),
+              React.createElement('span', { style: { fontSize: 8, color: T.dim } }, 'tok/s'),
+            ),
       ),
       React.createElement(
         'span',
