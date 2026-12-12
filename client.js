@@ -71,6 +71,21 @@ function rate(v) {
 
 const gb = (bytes) => (typeof bytes === 'number' && Number.isFinite(bytes) ? (bytes / 1024 ** 3).toFixed(1) : '—');
 
+/** MB/s -> automatic B/KB/MB/GB/TB per second: 1100 reads as "1.1 GB/s", not "1.1k MB/s".
+ * Two decimals max, trailing zeros stripped, values >= 100 rounded to whole units. */
+function rateUnits(mbs) {
+  if (typeof mbs !== 'number' || !Number.isFinite(mbs)) return { value: '—', unit: '' };
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let v = Math.max(0, mbs) * 1024 * 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i += 1;
+  }
+  const text = v >= 100 ? String(Math.round(v)) : String(parseFloat(v.toFixed(2)));
+  return { value: text, unit: `${units[i]}/s` };
+}
+
 function Ring({ value, size = 56, stroke = 5, label, color }) {
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
@@ -295,8 +310,9 @@ function ChartCard({ titleA, titleB, titleTip, series, colorA, colorB, valueA, v
   );
 }
 
-/** One poll for the widget: slower while collapsed, paused in a hidden tab, backed off when offline. */
-function useSnapshot(interval) {
+/** One poll for the widget: slower while collapsed, paused in a hidden tab, backed off when offline.
+ * `paused` (user pressed the power button) stops ALL polling — the cheapest possible idle. */
+function useSnapshot(interval, paused) {
   const [snap, setSnap] = React.useState(null);
   const [peak, setPeak] = React.useState(64); // longest reply seen: the reply ring's full scale
   const [history, setHistory] = React.useState({ decode: [], prefill: [], disk: [], pcie: [], ram: [], cpu: [], gpu: [], power: [] });
@@ -313,6 +329,7 @@ function useSnapshot(interval) {
     };
 
     const tick = async () => {
+      if (paused) return schedule(3000); // wake-up probe only; no fetch, no history growth
       if (typeof document !== 'undefined' && document.hidden) return schedule(4000);
       try {
         const response = await fetch('/dsh-strata-dashboard/state', { cache: 'no-store' });
@@ -357,7 +374,7 @@ function useSnapshot(interval) {
       if (timer) clearTimeout(timer);
       document.removeEventListener('visibilitychange', wake);
     };
-  }, [interval]);
+  }, [interval, paused]);
 
   return { snap, history, peak };
 }
@@ -505,6 +522,7 @@ function EnginePorts({ snap }) {
 }
 
 function Panel({ snap, history, peak, hub }) {
+  const [modelShown, setModelShown] = React.useState(false);
   const s = snap && snap.ok ? snap : null;
   const gpu = (s && s.gpu) || {};
   const cards = Array.isArray(gpu.cards) ? gpu.cards : [];
@@ -537,9 +555,15 @@ function Panel({ snap, history, peak, hub }) {
         boxShadow: '0 14px 38px rgba(0,0,0,.42)', fontSize: 12, lineHeight: 1.35,
       },
     },
+    // S8: the model name stays hidden until the pointer enters the header row — pure React hover
+    // state (no injected CSS), maxWidth collapse avoids reserving space while invisible.
     React.createElement(
       'div',
-      { style: { display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 } },
+      {
+        style: { display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 },
+        onMouseEnter: () => setModelShown(true),
+        onMouseLeave: () => setModelShown(false),
+      },
       React.createElement('i', { style: { width: 6, height: 6, borderRadius: 3, background: dot, flex: '0 0 auto' } }),
       React.createElement('span', { style: { fontSize: 12, fontWeight: 600, color: T.text, whiteSpace: 'nowrap' } }, tx('Strata 仪表盘', 'Strata dashboard')),
       React.createElement(
@@ -547,7 +571,20 @@ function Panel({ snap, history, peak, hub }) {
         { style: { marginLeft: 'auto', fontSize: 10, color: T.dim, whiteSpace: 'nowrap' } },
         s ? s.state || (s.active ? 'idle' : 'off') : tx('未连接', 'offline'),
       ),
-      s && s.model ? React.createElement('span', { style: { fontSize: 10, color: T.dim, maxWidth: 90, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, s.model) : null,
+      s && s.model
+        ? React.createElement(
+            'span',
+            {
+              title: s.model,
+              style: {
+                fontSize: 10, color: T.dim, maxWidth: modelShown ? 140 : 0, opacity: modelShown ? 1 : 0,
+                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                transition: 'max-width .12s, opacity .12s',
+              },
+            },
+            s.model,
+          )
+        : null,
     ),
 
     cards.length <= 1
@@ -653,10 +690,10 @@ function Panel({ snap, history, peak, hub }) {
         titleTip: tx('硬盘读 vs PCIe RX · ', 'disk read vs PCIe RX · '),
         colorA: AMBER,
         colorB: CYAN,
-        valueA: rate(s?.diskRead),
-        unitA: 'MB/s',
-        valueB: rate(s?.pcieRx),
-        unitB: 'MB/s',
+        valueA: rateUnits(s?.diskRead).value,
+        unitA: rateUnits(s?.diskRead).unit,
+        valueB: rateUnits(s?.pcieRx).value,
+        unitB: rateUnits(s?.pcieRx).unit,
         series: [
           { label: tx('硬盘/PCIe', 'disk/PCIe'), hint: tx('硬盘读 vs PCIe RX MB/s', 'disk read vs PCIe RX MB/s'), a: history.disk, b: history.pcie },
         ],
@@ -726,12 +763,13 @@ function Panel({ snap, history, peak, hub }) {
 }
 
 /** Read the project hub's public state; absent hub simply hides the section. */
-function useHub(interval) {
+function useHub(interval, paused) {
   const [hub, setHub] = React.useState(null);
   React.useEffect(() => {
     let alive = true;
     let timer = null;
     const tick = async () => {
+      if (paused) return schedule(interval);
       if (typeof document !== 'undefined' && document.hidden) {
         timer = setTimeout(tick, interval);
         return;
@@ -744,22 +782,43 @@ function useHub(interval) {
       }
       if (alive) timer = setTimeout(tick, interval);
     };
+    const schedule = (ms) => {
+      if (alive) timer = setTimeout(tick, ms);
+    };
     tick();
     return () => {
       alive = false;
       if (timer) clearTimeout(timer);
     };
-  }, [interval]);
+  }, [interval, paused]);
   return hub;
 }
 
+const PAUSE_KEY = 'dsh-strata:paused';
+const readPaused = () => {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(PAUSE_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+const writePaused = (on) => {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(PAUSE_KEY, on ? '1' : '0');
+  } catch {
+    /* private mode — pause simply will not persist */
+  }
+};
+
 function StrataWidget() {
   const [open, setOpen] = React.useState(false);
+  const [paused, setPaused] = React.useState(readPaused);
   const rootRef = React.useRef(null);
-  const { snap, history, peak } = useSnapshot(open ? 1200 : 2500);
-  const hub = useHub(open ? 4000 : 12000);
+  const { snap, history, peak } = useSnapshot(open ? 1200 : 2500, paused);
+  const hub = useHub(open ? 4000 : 12000, paused);
   const size = useLayoutSize(rootRef);
-  const s = snap && snap.ok ? snap : null;
+  // Paused renders as "off": no stale numbers, hollow dot, dimmed pill (S7).
+  const s = paused ? null : snap && snap.ok ? snap : null;
   const util = s && typeof s.gpu?.util === 'number' ? s.gpu.util / 100 : undefined;
   const cards = s && s.gpu && Array.isArray(s.gpu.cards) ? s.gpu.cards.length : 0;
   const dot = !s ? RED : s.state === 'generating' ? GREEN : s.state === 'reading' ? CYAN : AMBER;
@@ -805,50 +864,99 @@ function StrataWidget() {
         )
       : null,
     React.createElement(
-      'button',
-      {
-        type: 'button',
-        onClick: () => setOpen((v) => !v),
-        title: s
-          ? `${s.label} · ${s.model || ''}\n${cards > 1 ? `${cards} GPUs · ` : ''}GPU ${typeof s.gpu?.util === 'number' ? Math.round(s.gpu.util) + '%' : '—'} · decode ${rate(s.decode)} tok/s · encode ${rate(s.prefill)} tok/s`
-          : tx('Strata 仪表盘：没有引擎应答', 'Strata dashboard: no engine'),
-        style: {
-          display: 'flex', alignItems: 'center', gap: 7, height: 38, width: '100%',
-          padding: '0 8px', boxSizing: 'border-box', borderRadius: T.radius,
-          border: `1px solid ${expanded ? T.borderStrong : T.border}`,
-          background: expanded ? T.hover : 'transparent', color: T.sub,
-          cursor: 'pointer', font: 'inherit', lineHeight: 1, textAlign: 'left',
-        },
-      },
-      React.createElement(Ring, { value: util, size: 24, stroke: 2.6 }),
+      'div',
+      { style: { position: 'relative', width: '100%' } },
       React.createElement(
-        'span',
-        { style: { display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 } },
+        'button',
+        {
+          type: 'button',
+          onClick: () => {
+            if (paused) {
+              setPaused(false);
+              writePaused(false);
+              setOpen(true);
+              return;
+            }
+            setOpen((v) => !v);
+          },
+          title: paused
+            ? tx('已暂停 — 点击加载', 'paused — click to load')
+            : s
+              ? `${s.label} · ${s.model || ''}\n${cards > 1 ? `${cards} GPUs · ` : ''}GPU ${typeof s.gpu?.util === 'number' ? Math.round(s.gpu.util) + '%' : '—'} · decode ${rate(s.decode)} tok/s · encode ${rate(s.prefill)} tok/s`
+              : tx('Strata 仪表盘：没有引擎应答', 'Strata dashboard: no engine'),
+          style: {
+            display: 'flex', alignItems: 'center', gap: 7, height: 38, width: '100%',
+            padding: '0 24px 0 8px', boxSizing: 'border-box', borderRadius: T.radius,
+            border: `1px solid ${expanded ? T.borderStrong : T.border}`,
+            background: expanded ? T.hover : 'transparent', color: T.sub,
+            cursor: 'pointer', font: 'inherit', lineHeight: 1, textAlign: 'left',
+            opacity: paused ? 0.45 : 1, transition: 'opacity .12s',
+          },
+        },
+        React.createElement(Ring, { value: util, size: 24, stroke: 2.6 }),
         React.createElement(
           'span',
-          { style: { display: 'flex', alignItems: 'baseline', gap: 3 } },
-          React.createElement('span', { style: { fontSize: 9, color: GREEN } }, '↓'),
-          React.createElement('span', { style: { fontSize: 12, fontWeight: 650, color: T.text, fontVariantNumeric: 'tabular-nums' } }, rate(s?.decode)),
-          React.createElement('span', { style: { fontSize: 8, color: T.dim } }, 'tok/s'),
+          { style: { display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 } },
+          React.createElement(
+            'span',
+            { style: { display: 'flex', alignItems: 'baseline', gap: 3 } },
+            React.createElement('span', { style: { fontSize: 9, color: GREEN } }, '↓'),
+            React.createElement('span', { style: { fontSize: 12, fontWeight: 650, color: T.text, fontVariantNumeric: 'tabular-nums' } }, rate(s?.decode)),
+            React.createElement('span', { style: { fontSize: 8, color: T.dim } }, 'tok/s'),
+          ),
+          // Narrow sidebar (< 240px pill): the encode row is the first thing to go — decode alone
+          // still answers "is it working", and the panel carries the full picture (S4).
+          pillCompact
+            ? null
+            : React.createElement(
+                'span',
+                { style: { display: 'flex', alignItems: 'baseline', gap: 3 } },
+                React.createElement('span', { style: { fontSize: 9, color: CYAN } }, '↑'),
+                React.createElement('span', { style: { fontSize: 10, fontWeight: 600, color: CYAN, fontVariantNumeric: 'tabular-nums' } }, rate(s?.prefill)),
+                React.createElement('span', { style: { fontSize: 8, color: T.dim } }, 'tok/s'),
+              ),
         ),
-        // Narrow sidebar (< 240px pill): the encode row is the first thing to go — decode alone
-        // still answers "is it working", and the panel carries the full picture (S4).
-        pillCompact
-          ? null
-          : React.createElement(
-              'span',
-              { style: { display: 'flex', alignItems: 'baseline', gap: 3 } },
-              React.createElement('span', { style: { fontSize: 9, color: CYAN } }, '↑'),
-              React.createElement('span', { style: { fontSize: 10, fontWeight: 600, color: CYAN, fontVariantNumeric: 'tabular-nums' } }, rate(s?.prefill)),
-              React.createElement('span', { style: { fontSize: 8, color: T.dim } }, 'tok/s'),
-            ),
+        React.createElement(
+          'span',
+          { style: { marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 4, flex: '0 0 auto' } },
+          cards > 1 ? React.createElement('span', { style: { fontSize: 8, color: T.dim, border: `1px solid ${T.border}`, borderRadius: 4, padding: '0 3px' } }, `×${cards}`) : null,
+          React.createElement('i', {
+            style: {
+              width: 5, height: 5, borderRadius: 3,
+              background: paused ? 'transparent' : dot,
+              border: paused ? `1px solid ${GREY}` : 'none',
+            },
+          }),
+          React.createElement('span', { style: { fontSize: 9, color: T.dim, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } }, typeof s?.gpu?.util === 'number' ? `${Math.round(s.gpu.util)}%` : ''),
+        ),
       ),
+      // S7 power button: control-level pause/resume (stops every poll), NOT a plugin uninstall —
+      // real uninstall stays in Settings → Plugins. Persisted so a refresh keeps the choice.
       React.createElement(
-        'span',
-        { style: { marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 4, flex: '0 0 auto' } },
-        cards > 1 ? React.createElement('span', { style: { fontSize: 8, color: T.dim, border: `1px solid ${T.border}`, borderRadius: 4, padding: '0 3px' } }, `×${cards}`) : null,
-        React.createElement('i', { style: { width: 5, height: 5, borderRadius: 3, background: dot } }),
-        React.createElement('span', { style: { fontSize: 9, color: T.dim, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } }, typeof s?.gpu?.util === 'number' ? `${Math.round(s.gpu.util)}%` : ''),
+        'button',
+        {
+          type: 'button',
+          'aria-pressed': paused,
+          title: paused ? tx('加载仪表盘', 'load dashboard') : tx('暂停仪表盘（停止轮询）', 'pause dashboard (stop polling)'),
+          onClick: () => {
+            const next = !paused;
+            setPaused(next);
+            writePaused(next);
+            if (next) setOpen(false);
+          },
+          style: {
+            position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%)',
+            width: 16, height: 16, display: 'flex', alignItems: 'center', justifyContent: 'center',
+            borderRadius: 4, border: 'none', background: 'transparent',
+            color: paused ? AMBER : T.dim, cursor: 'pointer', padding: 0, font: 'inherit', lineHeight: 1,
+          },
+        },
+        React.createElement(
+          'svg',
+          { viewBox: '0 0 10 10', width: 10, height: 10, style: { display: 'block' } },
+          React.createElement('path', { d: 'M5 0.9 V4.3', stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round', fill: 'none' }),
+          React.createElement('path', { d: 'M2.7 2.3 a3.3 3.3 0 1 0 4.6 0', stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round', fill: 'none' }),
+        ),
       ),
     ),
   );
