@@ -302,7 +302,7 @@ async function handleRequest(request, response) {
 
 export function apply(ctx) {
   startAutoScan();
-  if (typeof ctx.effect === 'function') ctx.effect(stopAutoScan, 'dsh-strata-dashboard: port scan');
+  if (typeof ctx.effect === 'function') ctx.effect(() => stopAutoScan, 'dsh-strata-dashboard: port scan');
   ctx.inject(['webServer'], (scope) => {
     scope.effect(
       () =>
