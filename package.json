@@ -1,7 +1,7 @@
 {
-    "name":  "dsh-strata-dashboard",
-    "version":  "0.5.9",
-    "description":  "??? Not sufficiently tested - read the disclaimer. Compact Strata-style utilisation/efficiency gauge for the DSH sidebar: per-GPU load, VRAM/KV, encode/decode tok/s, TTFT, MTP acceptance and disk/PCIe I/O.",
+    "name":  "dsh-strata-basalt",
+    "version":  "0.1.0",
+    "description":  "Basalt-style Strata dashboard for the DSH sidebar: white surface, expert hot-grid, numeric metrics.",
     "keywords":  [
                      "dsh",
                      "deepseek-harness",
@@ -14,7 +14,7 @@
                      "dashboard"
                  ],
     "license":  "MIT",
-    "author":  "dsh-strata-dashboard contributors",
+    "author":  "dsh-strata-basalt contributors",
     "type":  "module",
     "main":  "./index.js",
     "exports":  {
@@ -34,11 +34,11 @@
               ],
     "repository":  {
                        "type":  "git",
-                       "url":  "git+https://github.com/Demok123/dsh-strata-dashboard.git"
+                       "url":  "git+https://github.com/Demok123/dsh-strata-basalt.git"
                    },
-    "homepage":  "https://github.com/Demok123/dsh-strata-dashboard#readme",
+    "homepage":  "https://github.com/Demok123/dsh-strata-basalt#readme",
     "bugs":  {
-                 "url":  "https://github.com/Demok123/dsh-strata-dashboard/issues"
+                 "url":  "https://github.com/Demok123/dsh-strata-basalt/issues"
              },
     "engines":  {
                     "node":  "^22.19.0 || \u003e=24.0.0"

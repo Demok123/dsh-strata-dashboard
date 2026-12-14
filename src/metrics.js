@@ -186,6 +186,7 @@ export function summarizeJson(body) {
   const totals = body.totals || {};
   const hw = body.hardware || {};
   const last = Array.isArray(body.requests) && body.requests.length ? body.requests[0] : {};
+  const expertsMap = body.experts_map && typeof body.experts_map === 'object' ? body.experts_map : {};
 
   const cards = Array.isArray(hw.gpus) && hw.gpus.length
     ? hw.gpus.map((g, i) => ({
@@ -259,6 +260,11 @@ export function summarizeJson(body) {
     // how many routed experts are resident in VRAM out of the model's total
     expertSlots: num(engine.expert_slots),
     experts: num(engine.experts),
+    // the per-expert activity map the Basalt hot-grid draws from
+    expertTotal: num(expertsMap.total) ?? num(engine.expert_total),
+    expertRouted: Array.isArray(expertsMap.routed) ? expertsMap.routed : undefined,
+    expertTier: Array.isArray(expertsMap.tier) ? expertsMap.tier : undefined,
+    expertWindowS: num(expertsMap.window_s),
     // what the machine is (for titles/tooltips); Strata-only, absent for vLLM/SGLang
     hardwareStatic: body.hardware_static && typeof body.hardware_static === 'object' ? body.hardware_static : undefined,
     // prefix-cache counters: requests_reused / requests, reused_tokens / prompt_tokens

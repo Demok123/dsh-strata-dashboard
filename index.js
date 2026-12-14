@@ -1,9 +1,9 @@
-import { homedir } from 'node:os';
+﻿import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { readAllWithState } from './src/metrics.js';
 
-export const name = 'dsh-strata-dashboard';
+export const name = 'dsh-strata-basalt';
 
 /**
  * Host half: the browser cannot read a local engine's /metrics (another origin, usually no CORS),
@@ -14,7 +14,7 @@ export const name = 'dsh-strata-dashboard';
  * for a while instead of being dialled on every poll.
  */
 
-export const ROUTE = '/dsh-strata-dashboard';
+export const ROUTE = '/dsh-strata-basalt';
 
 export const DEFAULT_ENDPOINTS = [
   { id: 'strata', label: 'Strata', url: 'http://127.0.0.1:8080' },
@@ -88,7 +88,7 @@ export async function probePort(port, timeoutMs = 500) {
         if (cls.ok) return { port, url, ok: true, kind: cls.kind, label: cls.label, ms: Date.now() - started };
       }
     } catch {
-      /* dead port or wrong content — try the other path */
+      /* dead port or wrong content 鈥?try the other path */
     }
   }
   return { port, url, ok: false, ms: Date.now() - started };
@@ -141,7 +141,7 @@ function startAutoScan() {
 
 function configPath() {
   const home = process.env.DSH_HOME || join(homedir(), '.dsh');
-  return join(home, 'dsh-strata-dashboard', 'config.json');
+  return join(home, 'dsh-strata-basalt', 'config.json');
 }
 
 function clean(endpoints) {
@@ -302,7 +302,7 @@ async function handleRequest(request, response) {
 
 export function apply(ctx) {
   startAutoScan();
-  if (typeof ctx.effect === 'function') ctx.effect(() => stopAutoScan, 'dsh-strata-dashboard: port scan');
+  if (typeof ctx.effect === 'function') ctx.effect(() => stopAutoScan, 'dsh-strata-basalt: port scan');
   ctx.inject(['webServer'], (scope) => {
     scope.effect(
       () =>
@@ -319,7 +319,8 @@ export function apply(ctx) {
             });
           },
         }),
-      'dsh-strata-dashboard: engine metrics API',
+      'dsh-strata-basalt: engine metrics API',
     );
   });
 }
+
